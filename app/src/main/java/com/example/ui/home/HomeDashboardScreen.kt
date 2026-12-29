@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.CircularProgressIndicator
@@ -88,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.CategoryItem
 import com.example.data.model.CategoryTreeNode
+import com.example.data.model.NoteContentJsonHelper
 import com.example.data.model.NoteItem
 import com.example.data.model.PinnedEntry
 import com.example.data.model.SearchFilter
@@ -1169,6 +1171,13 @@ fun CompactNoteRow(
 ) {
   var showMenu by remember { mutableStateOf(false) }
   val accent = parseHexColor(note.coverColor)
+  val checklist = remember(note.checklistJson) {
+    NoteContentJsonHelper.parseChecklist(note.checklistJson)
+  }
+  val bodySnippet = remember(note.bodyText) {
+    note.bodyText.trim().replace(Regex("\\s+"), " ")
+  }
+  val doneCount = remember(checklist) { checklist.count { it.isChecked } }
 
   GlassSurfaceCard(
     modifier = modifier.fillMaxWidth(),
@@ -1184,7 +1193,7 @@ fun CompactNoteRow(
         modifier =
           Modifier
             .width(6.dp)
-            .height(42.dp)
+            .height(48.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(
               Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.65f)))
@@ -1218,6 +1227,34 @@ fun CompactNoteRow(
               modifier = Modifier.size(13.dp),
             )
           }
+        }
+        if (checklist.isNotEmpty()) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.CheckBoxOutlineBlank,
+              contentDescription = null,
+              tint = Color(0xFF38BDF8),
+              modifier = Modifier.size(12.dp),
+            )
+            Text(
+              text = stringResource(R.string.checklist_progress, doneCount, checklist.size),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        } else if (bodySnippet.isNotEmpty()) {
+          Text(
+            text = bodySnippet,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
         Row(
           verticalAlignment = Alignment.CenterVertically,

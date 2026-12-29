@@ -1,10 +1,12 @@
 package com.example.ui.sticky
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
@@ -52,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,10 +65,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +88,7 @@ import com.example.data.model.NoteContentJsonHelper
 import com.example.data.model.StickyNoteColor
 import com.example.data.model.StickyNoteItem
 import com.example.ui.components.GlassSurfaceCard
+import com.example.ui.components.NoteAiAmbientBackground
 import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.theme.LocalNoteAiVisuals
 import java.text.SimpleDateFormat
@@ -99,15 +115,14 @@ fun StickyNotesBoardContent(
   var editingSticky by remember { mutableStateOf<StickyNoteItem?>(null) }
   var reminderTarget by remember { mutableStateOf<StickyNoteItem?>(null) }
 
-  // Open deep-linked sticky note when tapped from Home Screen Widget / Notification
-  remember(initialEditStickyId, stickyNotes) {
+  // Open deep-linked or newly created sticky note cleanly once present in state
+  LaunchedEffect(initialEditStickyId, stickyNotes) {
     if (initialEditStickyId != null) {
       stickyNotes.firstOrNull { it.id == initialEditStickyId }?.let { found ->
         editingSticky = found
         onInitialEditConsumed()
       }
     }
-    true
   }
 
   val displayed = remember(stickyNotes, filterColor) {
@@ -173,29 +188,43 @@ fun StickyNotesBoardContent(
           .padding(horizontal = 16.dp, vertical = 4.dp)
           .testTag("sticky_quick_add_bar"),
       shape = RoundedCornerShape(18.dp),
+      elevated = true,
       onClick = { onCreateSticky(filterColor ?: StickyNoteColor.YELLOW) },
     ) {
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f),
         ) {
-          Icon(
-            imageVector = Icons.Rounded.Add,
-            contentDescription = stringResource(R.string.sticky_new),
-            tint = MaterialTheme.colorScheme.primary,
-          )
+          Box(
+            modifier =
+              Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF7C3AED)))),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Add,
+              contentDescription = stringResource(R.string.sticky_new),
+              tint = Color.White,
+              modifier = Modifier.size(18.dp),
+            )
+          }
           Text(
             text = stringResource(R.string.sticky_quick_add_hint),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
           StickyNoteColor.entries.take(4).forEach { color ->
             Box(
               modifier =
@@ -211,7 +240,7 @@ fun StickyNotesBoardContent(
                     .size(18.dp)
                     .clip(CircleShape)
                     .background(Color(color.accentHex))
-                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
+                    .border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape),
               )
             }
           }
@@ -219,34 +248,57 @@ fun StickyNotesBoardContent(
       }
     }
 
-    if (displayed.isEmpty()) {
+    if (stickyNotes.isEmpty()) {
+      // Redesigned dark glassmorphic empty state with glowing Canvas illustration
       Box(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,
       ) {
-        GlassSurfaceCard(shape = RoundedCornerShape(24.dp)) {
+        StickyEmptyStateCard(
+          isDark = visuals.isDark,
+          onCreateClick = { onCreateSticky(StickyNoteColor.YELLOW) },
+        )
+      }
+    } else if (displayed.isEmpty()) {
+      // Color filter returned zero matches (distinct from truly empty board)
+      Box(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        GlassSurfaceCard(
+          shape = RoundedCornerShape(24.dp),
+          elevated = true,
+          modifier = Modifier.fillMaxWidth().widthIn(max = 380.dp),
+        ) {
           Column(
-            modifier = Modifier.padding(26.dp),
+            modifier = Modifier.fillMaxWidth().padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Text(
-              text = stringResource(R.string.sticky_empty_title),
-              style = MaterialTheme.typography.titleLarge,
+              text = stringResource(R.string.sticky_filter_empty_title),
+              style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.onSurface,
+              textAlign = TextAlign.Center,
             )
             Text(
-              text = stringResource(R.string.sticky_empty_body),
-              style = MaterialTheme.typography.bodyMedium,
+              text = stringResource(R.string.sticky_filter_empty_body),
+              style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
+              textAlign = TextAlign.Center,
             )
-            Button(
-              onClick = { onCreateSticky(StickyNoteColor.YELLOW) },
-              modifier = Modifier.testTag("sticky_empty_create_btn"),
-            ) {
-              Icon(Icons.Rounded.Add, contentDescription = null)
-              Spacer(Modifier.size(6.dp))
-              Text(stringResource(R.string.sticky_new))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              TextButton(onClick = { filterColor = null }) {
+                Text(stringResource(R.string.sticky_show_all))
+              }
+              Button(
+                onClick = { onCreateSticky(filterColor ?: StickyNoteColor.YELLOW) },
+                shape = RoundedCornerShape(14.dp),
+              ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(4.dp))
+                Text(stringResource(R.string.sticky_new))
+              }
             }
           }
         }
@@ -332,9 +384,13 @@ private fun StickyNoteCard(
   onMoveRight: () -> Unit,
   onToggleChecklistItem: (String) -> Unit,
 ) {
-  val bg = Color(if (isDark) item.color.darkHex else item.color.lightHex)
+  val rawTint = Color(if (isDark) item.color.darkHex else item.color.lightHex)
   val accent = Color(item.color.accentHex)
-  val contentColor = if (isDark) Color(0xFFF1F5F9) else Color(0xFF1E293B)
+  // Solid opaque dark-tinted glass base so underlying screens never bleed through
+  val cardFill =
+    if (isDark) lerp(Color(0xFF0E1629), rawTint, 0.55f)
+    else lerp(Color.White, rawTint, 0.72f)
+  val contentColor = if (isDark) Color(0xFFF8FAFC) else Color(0xFF0F172A)
   val mutedColor = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569)
   val checklist = remember(item.checklistJson) { NoteContentJsonHelper.parseChecklist(item.checklistJson) }
   val reminderFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
@@ -345,17 +401,28 @@ private fun StickyNoteCard(
       Modifier
         .fillMaxWidth()
         .shadow(
-          elevation = if (isDark) 8.dp else 4.dp,
+          elevation = if (isDark) 10.dp else 4.dp,
           shape = shape,
-          ambientColor = accent.copy(alpha = 0.28f),
-          spotColor = Color.Black.copy(alpha = 0.25f),
+          ambientColor = accent.copy(alpha = 0.30f),
+          spotColor = Color.Black.copy(alpha = if (isDark) 0.55f else 0.18f),
         )
         .clip(shape)
         .clickable(onClick = onClick)
         .testTag("sticky_card_${item.id}"),
     shape = shape,
-    color = bg.copy(alpha = if (isDark) 0.90f else 0.98f),
-    border = BorderStroke(1.2.dp, accent.copy(alpha = if (isDark) 0.45f else 0.55f)),
+    color = cardFill,
+    border =
+      BorderStroke(
+        width = 1.dp,
+        brush =
+          Brush.linearGradient(
+            colors =
+              listOf(
+                accent.copy(alpha = if (isDark) 0.65f else 0.72f),
+                if (isDark) Color.White.copy(alpha = 0.12f) else accent.copy(alpha = 0.30f),
+              )
+          ),
+      ),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -419,6 +486,16 @@ private fun StickyNoteCard(
           color = mutedColor,
           maxLines = 7,
           overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      if (item.title.isBlank() && item.content.isBlank() && checklist.isEmpty()) {
+        Text(
+          text = stringResource(R.string.sticky_blank_placeholder),
+          style = MaterialTheme.typography.bodySmall,
+          fontStyle = FontStyle.Italic,
+          color = mutedColor.copy(alpha = 0.72f),
+          maxLines = 2,
         )
       }
 
@@ -541,9 +618,11 @@ fun StickyNoteEditorDialog(
   }
   var newCheckText by remember { mutableStateOf("") }
 
+  val visuals = LocalNoteAiVisuals.current
   AlertDialog(
     onDismissRequest = onDismiss,
     shape = RoundedCornerShape(26.dp),
+    containerColor = if (visuals.isDark) Color(0xFF0E172B) else MaterialTheme.colorScheme.surface,
     title = {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -733,6 +812,227 @@ fun StickyNoteEditorDialog(
 }
 
 @Composable
+private fun StickyEmptyStateCard(
+  isDark: Boolean,
+  onCreateClick: () -> Unit,
+) {
+  val cardShape = RoundedCornerShape(24.dp)
+  val cyan = Color(0xFF22D3EE)
+  val blue = Color(0xFF3B82F6)
+  val violet = Color(0xFF8B5CF6)
+
+  Surface(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .widthIn(max = 380.dp)
+        .shadow(
+          elevation = if (isDark) 18.dp else 8.dp,
+          shape = cardShape,
+          ambientColor = cyan.copy(alpha = 0.25f),
+          spotColor = violet.copy(alpha = 0.28f),
+        ),
+    shape = cardShape,
+    color = if (isDark) Color(0xFF0E172B).copy(alpha = 0.94f) else MaterialTheme.colorScheme.surface,
+    border =
+      BorderStroke(
+        width = 1.25.dp,
+        brush =
+          Brush.linearGradient(
+            listOf(cyan.copy(alpha = 0.65f), blue.copy(alpha = 0.40f), violet.copy(alpha = 0.65f))
+          ),
+      ),
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .background(
+            Brush.radialGradient(
+              colors =
+                listOf(
+                  violet.copy(alpha = if (isDark) 0.16f else 0.08f),
+                  cyan.copy(alpha = if (isDark) 0.08f else 0.04f),
+                  Color.Transparent,
+                ),
+              radius = 520f,
+            )
+          )
+          .padding(horizontal = 28.dp, vertical = 32.dp),
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        // Custom vector/Canvas illustration: layered sticky notes with push-pin & sparkles
+        Canvas(modifier = Modifier.size(width = 136.dp, height = 112.dp)) {
+          val w = size.width
+          val h = size.height
+
+          // Ambient glow halo behind illustration
+          drawCircle(
+            brush = Brush.radialGradient(
+              colors = listOf(cyan.copy(alpha = 0.28f), violet.copy(alpha = 0.16f), Color.Transparent),
+              center = Offset(w * 0.5f, h * 0.5f),
+              radius = w * 0.48f,
+            ),
+            radius = w * 0.48f,
+            center = Offset(w * 0.5f, h * 0.5f),
+          )
+
+          // Back left cyan sticky
+          rotate(degrees = -11f, pivot = Offset(w * 0.38f, h * 0.58f)) {
+            drawRoundRect(
+              color = Color(0xFF0E7490),
+              topLeft = Offset(w * 0.14f, h * 0.28f),
+              size = Size(w * 0.44f, h * 0.52f),
+              cornerRadius = CornerRadius(14f, 14f),
+            )
+            drawRoundRect(
+              color = Color(0xFF38BDF8).copy(alpha = 0.55f),
+              topLeft = Offset(w * 0.14f, h * 0.28f),
+              size = Size(w * 0.44f, h * 0.52f),
+              cornerRadius = CornerRadius(14f, 14f),
+              style = Stroke(width = 2f),
+            )
+          }
+
+          // Back right lavender sticky
+          rotate(degrees = 10f, pivot = Offset(w * 0.66f, h * 0.55f)) {
+            drawRoundRect(
+              color = Color(0xFF5B21B6),
+              topLeft = Offset(w * 0.44f, h * 0.26f),
+              size = Size(w * 0.44f, h * 0.52f),
+              cornerRadius = CornerRadius(14f, 14f),
+            )
+            drawRoundRect(
+              color = Color(0xFFC4B5FD).copy(alpha = 0.55f),
+              topLeft = Offset(w * 0.44f, h * 0.26f),
+              size = Size(w * 0.44f, h * 0.52f),
+              cornerRadius = CornerRadius(14f, 14f),
+              style = Stroke(width = 2f),
+            )
+          }
+
+          // Front center golden-amber sticky
+          drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFFFCD34D), Color(0xFFF59E0B))),
+            topLeft = Offset(w * 0.28f, h * 0.24f),
+            size = Size(w * 0.44f, h * 0.56f),
+            cornerRadius = CornerRadius(16f, 16f),
+          )
+          // Subtle note lines on front sticky
+          drawLine(
+            color = Color(0xFF78350F).copy(alpha = 0.38f),
+            start = Offset(w * 0.36f, h * 0.44f),
+            end = Offset(w * 0.64f, h * 0.44f),
+            strokeWidth = 3f,
+          )
+          drawLine(
+            color = Color(0xFF78350F).copy(alpha = 0.30f),
+            start = Offset(w * 0.36f, h * 0.55f),
+            end = Offset(w * 0.58f, h * 0.55f),
+            strokeWidth = 3f,
+          )
+          drawLine(
+            color = Color(0xFF78350F).copy(alpha = 0.24f),
+            start = Offset(w * 0.36f, h * 0.66f),
+            end = Offset(w * 0.52f, h * 0.66f),
+            strokeWidth = 3f,
+          )
+
+          // Push-pin centered at top of front sticky
+          drawCircle(
+            color = Color(0xFF0F172A).copy(alpha = 0.30f),
+            radius = 9f,
+            center = Offset(w * 0.50f, h * 0.25f + 4f),
+          )
+          drawCircle(
+            brush = Brush.radialGradient(listOf(Color(0xFFFB7185), Color(0xFFE11D48))),
+            radius = 9f,
+            center = Offset(w * 0.50f, h * 0.24f),
+          )
+          drawCircle(
+            color = Color.White.copy(alpha = 0.70f),
+            radius = 2.8f,
+            center = Offset(w * 0.485f, h * 0.22f),
+          )
+
+          // Four-point sparkles
+          fun drawSparkle(cx: Float, cy: Float, r: Float, c: Color) {
+            val p = Path().apply {
+              moveTo(cx, cy - r)
+              quadraticTo(cx, cy, cx + r, cy)
+              quadraticTo(cx, cy, cx, cy + r)
+              quadraticTo(cx, cy, cx - r, cy)
+              quadraticTo(cx, cy, cx, cy - r)
+              close()
+            }
+            drawPath(p, color = c)
+          }
+          drawSparkle(w * 0.16f, h * 0.18f, 9f, cyan)
+          drawSparkle(w * 0.86f, h * 0.20f, 7f, Color(0xFFA78BFA))
+          drawSparkle(w * 0.82f, h * 0.82f, 6f, Color(0xFF34D399))
+        }
+
+        Text(
+          text = stringResource(R.string.sticky_empty_title),
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          color = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+          textAlign = TextAlign.Center,
+        )
+        Text(
+          text = stringResource(R.string.sticky_empty_body),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+        )
+
+        Spacer(Modifier.height(2.dp))
+
+        // Glowing cyan-to-violet gradient CTA pill
+        Surface(
+          modifier =
+            Modifier
+              .height(50.dp)
+              .shadow(
+                elevation = 12.dp,
+                shape = RoundedCornerShape(25.dp),
+                ambientColor = cyan.copy(alpha = 0.50f),
+                spotColor = violet.copy(alpha = 0.50f),
+              )
+              .clip(RoundedCornerShape(25.dp))
+              .clickable(onClick = onCreateClick)
+              .testTag("sticky_empty_create_btn"),
+          shape = RoundedCornerShape(25.dp),
+          color = Color.Transparent,
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.26f)),
+        ) {
+          Row(
+            modifier =
+              Modifier
+                .background(Brush.horizontalGradient(listOf(Color(0xFF0EA5E9), blue, Color(0xFF7C3AED))))
+                .padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Text(
+              text = stringResource(R.string.sticky_new),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+              color = Color.White,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 fun StickyNotesStandaloneScreen(
   stickyNotes: List<StickyNoteItem>,
   onBack: () -> Unit,
@@ -748,34 +1048,65 @@ fun StickyNotesStandaloneScreen(
   onInitialEditConsumed: () -> Unit = {},
 ) {
   androidx.activity.compose.BackHandler(onBack = onBack)
-  Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    Column(modifier = Modifier.fillMaxSize().widthIn(max = 840.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag("sticky_back_btn")) {
-          Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back))
+  NoteAiAmbientBackground(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .background(MaterialTheme.colorScheme.background)
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+        ) {},
+  ) {
+    Box(
+      modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+      contentAlignment = Alignment.TopCenter,
+    ) {
+      Column(modifier = Modifier.fillMaxSize().widthIn(max = 840.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          IconButton(onClick = onBack, modifier = Modifier.testTag("sticky_back_btn")) {
+            Icon(
+              Icons.AutoMirrored.Rounded.ArrowBack,
+              contentDescription = stringResource(R.string.action_back),
+              tint = MaterialTheme.colorScheme.onBackground,
+            )
+          }
+          Text(
+            text = stringResource(R.string.sticky_board_title),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f),
+          )
+          Surface(
+            shape = RoundedCornerShape(50),
+            color = Color(0xFF0EA5E9).copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.35f)),
+          ) {
+            Text(
+              text = "${stickyNotes.size}",
+              style = MaterialTheme.typography.labelMedium,
+              color = Color(0xFF38BDF8),
+              modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+            )
+          }
         }
-        Text(
-          text = stringResource(R.string.sticky_board_title),
-          style = MaterialTheme.typography.headlineSmall,
-          modifier = Modifier.weight(1f),
+        StickyNotesBoardContent(
+          stickyNotes = stickyNotes,
+          onCreateSticky = onCreateSticky,
+          onSaveSticky = onSaveSticky,
+          onChangeColor = onChangeColor,
+          onTogglePin = onTogglePin,
+          onToggleWidgetPin = onToggleWidgetPin,
+          onMoveSticky = onMoveSticky,
+          onSetReminder = onSetReminder,
+          onDeleteToTrash = onDeleteToTrash,
+          initialEditStickyId = initialEditStickyId,
+          onInitialEditConsumed = onInitialEditConsumed,
         )
       }
-      StickyNotesBoardContent(
-        stickyNotes = stickyNotes,
-        onCreateSticky = onCreateSticky,
-        onSaveSticky = onSaveSticky,
-        onChangeColor = onChangeColor,
-        onTogglePin = onTogglePin,
-        onToggleWidgetPin = onToggleWidgetPin,
-        onMoveSticky = onMoveSticky,
-        onSetReminder = onSetReminder,
-        onDeleteToTrash = onDeleteToTrash,
-        initialEditStickyId = initialEditStickyId,
-        onInitialEditConsumed = onInitialEditConsumed,
-      )
     }
   }
 }

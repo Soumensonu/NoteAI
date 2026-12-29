@@ -98,6 +98,8 @@ fun NotebooksScreen(
   onMoveSticky: (Int, Int) -> Unit = { _, _ -> },
   onSetStickyReminder: (StickyNoteItem, Long?) -> Unit = { _, _ -> },
   onDeleteStickyToTrash: (StickyNoteItem) -> Unit = {},
+  initialEditStickyId: String? = null,
+  onInitialEditConsumed: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val visuals = LocalNoteAiVisuals.current
@@ -198,6 +200,8 @@ fun NotebooksScreen(
           onMoveSticky = onMoveSticky,
           onSetReminder = onSetStickyReminder,
           onDeleteToTrash = onDeleteStickyToTrash,
+          initialEditStickyId = initialEditStickyId,
+          onInitialEditConsumed = onInitialEditConsumed,
           modifier = Modifier.fillMaxSize().weight(1f),
         )
       } else {

@@ -457,12 +457,14 @@ class WorkspaceViewModel(
     checklistJson: String = "[]",
     isPinned: Boolean = false,
     isWidgetPinned: Boolean = false,
+    onCreated: (String) -> Unit = {},
   ) {
     viewModelScope.launch {
       val created = noteRepository.createStickyNote(title, content, color, checklistJson)
       if (isPinned) noteRepository.toggleStickyPin(created.id, true)
       if (isWidgetPinned) noteRepository.setStickyWidgetPinned(created.id, true)
       onStickyNotesChanged()
+      onCreated(created.id)
     }
   }
 

@@ -68,6 +68,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -80,9 +82,11 @@ import com.example.data.media.PdfDocumentHelper
 import com.example.data.model.PaperTemplate
 import com.example.data.model.SyncStatus
 import com.example.data.reminders.ReminderScheduler
+import com.example.ui.components.NoteAiAmbientBackground
 import com.example.ui.components.NoteMetadataSheet
 import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.theme.InkMuted
+import com.example.ui.theme.LocalNoteAiVisuals
 import com.example.ui.theme.SageSynced
 import java.io.File
 import java.io.FileOutputStream
@@ -154,40 +158,17 @@ fun DrawingCanvasScreen(
     }
 
   val hasHiddenTapes = pageTapes.any { !it.isRevealed }
+  val visuals = LocalNoteAiVisuals.current
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    containerColor = Color.Transparent,
     snackbarHost = { SnackbarHost(snackbarHostState) },
   ) { _ ->
   Box(modifier = Modifier.fillMaxSize()) {
-    // Switch smoothly between full-bleed Ink Canvas and Rich Text + Checklist panel
+    // Full-bleed background: Ink canvas in Ink mode, ambient dark glass in Text & List mode
     if (uiState.isTextMode) {
-      val otherNotes = remember(metadataBundle.allNotes, uiState.noteId) {
-        metadataBundle.allNotes.filter { it.id != uiState.noteId }
-      }
-      NoteTextChecklistPanel(
-        bodyText = uiState.bodyText,
-        checklist = uiState.checklist,
-        autoMoveCompleted = uiState.autoMoveCompleted,
-        imagePaths = uiState.imagePaths,
-        isExtractingOcr = uiState.isExtractingOcr,
-        otherNotes = otherNotes,
-        onBodyTextChange = viewModel::updateBodyText,
-        onToggleChecklistItem = viewModel::toggleChecklistItem,
-        onAddChecklistItem = viewModel::addChecklistItem,
-        onRemoveChecklistItem = viewModel::removeChecklistItem,
-        onToggleAutoMoveCompleted = viewModel::toggleAutoMoveCompleted,
-        onImageAdded = viewModel::addImagePath,
-        onImageRemoved = viewModel::removeImagePath,
-        onExtractOcrFromImage = { path ->
-          viewModel.extractOcrFromImage(path) { msg ->
-            scope.launch { snackbarHostState.showSnackbar(msg) }
-          }
-        },
-        onJumpToNote = onNavigateToNote,
-        onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-      )
+      NoteAiAmbientBackground(modifier = Modifier.fillMaxSize()) {}
     } else {
       InkCanvasView(
         template = uiState.template,
@@ -242,12 +223,13 @@ fun DrawingCanvasScreen(
       }
     }
 
-    // Floating Editorial Top Chrome Bar
+    // Top Chrome Bar + Mode Switcher (and Text & Checklist body strictly beneath it in a Column!)
     Column(
       modifier =
         Modifier
           .align(Alignment.TopCenter)
           .fillMaxWidth()
+          .then(if (uiState.isTextMode) Modifier.fillMaxSize() else Modifier)
           .statusBarsPadding()
           .padding(horizontal = 12.dp, vertical = 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -256,10 +238,13 @@ fun DrawingCanvasScreen(
       Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.94f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         tonalElevation = 4.dp,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 8.dp,
+        border = BorderStroke(
+          1.dp,
+          Brush.linearGradient(listOf(visuals.glassBorderTop, visuals.glassBorderBottom)),
+        ),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
@@ -616,9 +601,12 @@ fun DrawingCanvasScreen(
       // Mode switcher pill: Ink Canvas vs Text & Checklist
       Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 3.dp,
+        color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        border = BorderStroke(
+          1.dp,
+          Brush.horizontalGradient(listOf(Color(0xFF22D3EE).copy(alpha = 0.35f), Color(0xFF8B5CF6).copy(alpha = 0.35f))),
+        ),
+        shadowElevation = 4.dp,
       ) {
         Row(
           modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -640,6 +628,35 @@ fun DrawingCanvasScreen(
             modifier = Modifier.testTag("mode_text_chip"),
           )
         }
+      }
+
+      if (uiState.isTextMode) {
+        val otherNotes = remember(metadataBundle.allNotes, uiState.noteId) {
+          metadataBundle.allNotes.filter { it.id != uiState.noteId }
+        }
+        NoteTextChecklistPanel(
+          bodyText = uiState.bodyText,
+          checklist = uiState.checklist,
+          autoMoveCompleted = uiState.autoMoveCompleted,
+          imagePaths = uiState.imagePaths,
+          isExtractingOcr = uiState.isExtractingOcr,
+          otherNotes = otherNotes,
+          onBodyTextChange = viewModel::updateBodyText,
+          onToggleChecklistItem = viewModel::toggleChecklistItem,
+          onAddChecklistItem = viewModel::addChecklistItem,
+          onRemoveChecklistItem = viewModel::removeChecklistItem,
+          onToggleAutoMoveCompleted = viewModel::toggleAutoMoveCompleted,
+          onImageAdded = viewModel::addImagePath,
+          onImageRemoved = viewModel::removeImagePath,
+          onExtractOcrFromImage = { path ->
+            viewModel.extractOcrFromImage(path) { msg ->
+              scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
+          },
+          onJumpToNote = onNavigateToNote,
+          onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+          modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+        )
       }
 
       // Eraser active banner

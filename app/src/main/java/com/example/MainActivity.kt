@@ -11,6 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,10 +72,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,7 +118,7 @@ import com.example.ui.canvas.LocalTextureStore
 import com.example.ui.category.CategoryDetailScreen
 import com.example.ui.components.AnimatedSplashOverlay
 import com.example.ui.components.CategoryEditorDialog
-import com.example.ui.components.CreateChoiceSheet
+import com.example.ui.components.CreateSpeedDialOverlay
 import com.example.ui.components.DeleteCategoryDialog
 import com.example.ui.components.MoveCategoryDialog
 import com.example.ui.components.NoteAiAmbientBackground
@@ -504,96 +511,26 @@ private fun WorkspaceShellScreen(
 
   val showFab = currentTab == MainTab.HOME || currentTab == MainTab.NOTEBOOKS
   val visuals = LocalNoteAiVisuals.current
+  val haptics = LocalHapticFeedback.current
   val fabCyan = Color(0xFF0EA5E9)
   val fabBlue = Color(0xFF2563EB)
   val fabViolet = Color(0xFF7C3AED)
   val activeNavCyan = if (visuals.isDark) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary
+  val fabRotation by animateFloatAsState(
+    targetValue = if (showCreateChoiceSheet) 45f else 0f,
+    animationSpec =
+      spring(
+        dampingRatio = Spring.DampingRatioLowBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+      ),
+    label = "fab_plus_to_close_rotation",
+  )
 
   NoteAiAmbientBackground(showAiGlow = currentTab == MainTab.AI_CHAT) {
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
       containerColor = Color.Transparent,
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-      floatingActionButton = {
-        if (showFab) {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            // Primary Extended Pill FAB: "+ New Note" with cyan-blue -> violet glow
-            Surface(
-              modifier =
-                Modifier
-                  .height(54.dp)
-                  .shadow(
-                    elevation = 14.dp,
-                    shape = RoundedCornerShape(28.dp),
-                    ambientColor = fabCyan.copy(alpha = 0.55f),
-                    spotColor = fabViolet.copy(alpha = 0.55f),
-                  )
-                  .clip(RoundedCornerShape(28.dp))
-                  .clickable { showCreateChoiceSheet = true }
-                  .testTag("home_fab_add"),
-              shape = RoundedCornerShape(28.dp),
-              color = Color.Transparent,
-              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-            ) {
-              Row(
-                modifier =
-                  Modifier
-                    .background(Brush.horizontalGradient(listOf(fabCyan, fabBlue, fabViolet)))
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Rounded.Add,
-                  contentDescription = null,
-                  tint = Color.White,
-                  modifier = Modifier.size(21.dp),
-                )
-                Text(
-                  text = stringResource(R.string.fab_new_note),
-                  style = MaterialTheme.typography.labelLarge,
-                  fontWeight = FontWeight.SemiBold,
-                  color = Color.White,
-                )
-              }
-            }
-
-            // Secondary Circular FAB: Sparkle AI Chat launcher
-            Surface(
-              modifier =
-                Modifier
-                  .size(54.dp)
-                  .shadow(
-                    elevation = 12.dp,
-                    shape = CircleShape,
-                    ambientColor = fabViolet.copy(alpha = 0.45f),
-                    spotColor = fabCyan.copy(alpha = 0.40f),
-                  )
-                  .clip(CircleShape)
-                  .clickable { currentTab = MainTab.AI_CHAT }
-                  .testTag("home_fab_ai"),
-              shape = CircleShape,
-              color = if (visuals.isDark) Color(0xFF141D33).copy(alpha = 0.94f) else visuals.glassSurfaceElevated,
-              border =
-                BorderStroke(
-                  width = 1.4.dp,
-                  brush = Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFFA78BFA))),
-                ),
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector = Icons.Rounded.AutoAwesome,
-                  contentDescription = stringResource(R.string.nav_ai_chat),
-                  tint = if (visuals.isDark) Color(0xFFC4B5FD) else Color(0xFF7C3AED),
-                  modifier = Modifier.size(23.dp),
-                )
-              }
-            }
-          }
-        }
-      },
       bottomBar = {
         Surface(
           color = visuals.bottomBarGlass,
@@ -789,8 +726,15 @@ private fun WorkspaceShellScreen(
             onRequestDeleteNote = { note -> pendingDeleteNote = note },
             onOpenRecycleBin = { showRecycleBin = true },
             onCreateSticky = { color ->
-              viewModel.createStickyNote(title = "", content = "", color = color)
+              viewModel.createStickyNote(
+                title = "",
+                content = "",
+                color = color,
+                onCreated = { createdId -> deepLinkStickyId = createdId },
+              )
             },
+            initialEditStickyId = deepLinkStickyId,
+            onInitialEditConsumed = { deepLinkStickyId = null },
             onSaveSticky = { sticky ->
               viewModel.updateStickyNote(
                 id = sticky.id,
@@ -942,27 +886,122 @@ private fun WorkspaceShellScreen(
         }
       }
     }
-  }
 
-  // ---- Sheets & Dialogs ----
-
-  if (showCreateChoiceSheet) {
-    CreateChoiceSheet(
+    // Floating Glassmorphic Morphing Speed Dial Overlay (above Scaffold & BottomBar)
+    CreateSpeedDialOverlay(
+      visible = showFab && showCreateChoiceSheet,
       onDismiss = { showCreateChoiceSheet = false },
       onNewNote = {
         createNoteInitialCategoryId = selectedCategoryId
         showCreateNoteDialog = true
+      },
+      onImportPdf = {
+        importPdfLauncher.launch(arrayOf("application/pdf"))
       },
       onNewCategory = {
         editingCategory = null
         createCategoryParentId = selectedCategoryId
         showCategoryEditor = true
       },
-      onImportPdf = {
-        importPdfLauncher.launch(arrayOf("application/pdf"))
-      },
     )
+
+    // Floating Action Buttons rendered above the speed-dial scrim so '+' morphs cleanly into '×'
+    if (showFab) {
+      Row(
+        modifier =
+          Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 16.dp, bottom = 96.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        // Primary Extended Pill FAB: "+ New Note" morphs into "×" with bouncy spring
+        Surface(
+          modifier =
+            Modifier
+              .height(54.dp)
+              .shadow(
+                elevation = 14.dp,
+                shape = RoundedCornerShape(28.dp),
+                ambientColor = fabCyan.copy(alpha = 0.55f),
+                spotColor = fabViolet.copy(alpha = 0.55f),
+              )
+              .clip(RoundedCornerShape(28.dp))
+              .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                showCreateChoiceSheet = !showCreateChoiceSheet
+              }
+              .testTag("home_fab_add"),
+          shape = RoundedCornerShape(28.dp),
+          color = Color.Transparent,
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+        ) {
+          Row(
+            modifier =
+              Modifier
+                .background(Brush.horizontalGradient(listOf(fabCyan, fabBlue, fabViolet)))
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Add,
+              contentDescription = if (showCreateChoiceSheet) stringResource(R.string.action_close) else null,
+              tint = Color.White,
+              modifier = Modifier.size(22.dp).rotate(fabRotation),
+            )
+            Text(
+              text =
+                if (showCreateChoiceSheet) stringResource(R.string.action_close)
+                else stringResource(R.string.fab_new_note),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+              color = Color.White,
+            )
+          }
+        }
+
+        // Secondary Circular FAB: Sparkle AI Chat launcher
+        Surface(
+          modifier =
+            Modifier
+              .size(54.dp)
+              .shadow(
+                elevation = 12.dp,
+                shape = CircleShape,
+                ambientColor = fabViolet.copy(alpha = 0.45f),
+                spotColor = fabCyan.copy(alpha = 0.40f),
+              )
+              .clip(CircleShape)
+              .clickable {
+                showCreateChoiceSheet = false
+                currentTab = MainTab.AI_CHAT
+              }
+              .testTag("home_fab_ai"),
+          shape = CircleShape,
+          color = if (visuals.isDark) Color(0xFF141D33).copy(alpha = 0.94f) else visuals.glassSurfaceElevated,
+          border =
+            BorderStroke(
+              width = 1.4.dp,
+              brush = Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFFA78BFA))),
+            ),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.AutoAwesome,
+              contentDescription = stringResource(R.string.nav_ai_chat),
+              tint = if (visuals.isDark) Color(0xFFC4B5FD) else Color(0xFF7C3AED),
+              modifier = Modifier.size(23.dp),
+            )
+          }
+        }
+      }
+    }
+    }
   }
+
+  // ---- Sheets & Dialogs ----
 
   if (showCreateNoteDialog) {
     CreateNoteDialog(
@@ -970,6 +1009,14 @@ private fun WorkspaceShellScreen(
       existingTags = uiState.tags,
       initialCategoryId = createNoteInitialCategoryId,
       defaultTemplate = uiState.defaultPaperTemplate,
+      onQuickCreateCategory = { name, colorHex ->
+        viewModel.createCategory(
+          name = name,
+          parentId = createNoteInitialCategoryId,
+          colorHex = colorHex,
+          icon = "folder",
+        )
+      },
       onDismiss = { showCreateNoteDialog = false },
       onCreate = { title, template, categoryId, coverColor, tagNames, initialBodyText, initialChecklistJson ->
         showCreateNoteDialog = false
@@ -1137,7 +1184,12 @@ private fun WorkspaceShellScreen(
       initialEditStickyId = deepLinkStickyId,
       onInitialEditConsumed = { deepLinkStickyId = null },
       onCreateSticky = { color ->
-        viewModel.createStickyNote(title = "", content = "", color = color)
+        viewModel.createStickyNote(
+          title = "",
+          content = "",
+          color = color,
+          onCreated = { createdId -> deepLinkStickyId = createdId },
+        )
       },
       onSaveSticky = { sticky ->
         viewModel.updateStickyNote(

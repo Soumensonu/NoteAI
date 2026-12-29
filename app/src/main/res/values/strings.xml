@@ -183,4 +183,21 @@
     <string name="lock_item_body">Enter your App Lock PIN to open \"%1$s\".</string>
     <string name="lock_pin_required">Set an App Lock PIN in Settings → Security first.</string>
     <string name="lock_wrong_pin">Incorrect PIN. Try again.</string>
+
+    <!-- Polish & Speed Dial -->
+    <string name="sticky_filter_empty_title">No stickies in this color</string>
+    <string name="sticky_filter_empty_body">Switch back to All or create a new sticky note with this color.</string>
+    <string name="sticky_show_all">Show All</string>
+    <string name="sticky_blank_placeholder">Empty sticky note — tap to edit</string>
+    <string name="create_note_cover_color_label">Cover / Accent Color</string>
+    <string name="create_note_add_category">+ Add Category</string>
+    <string name="create_note_new_category_hint">New category name…</string>
+    <string name="create_note_category_label">Category</string>
+    <string name="create_note_tags_label">Tags</string>
+    <string name="speed_dial_new_note_sub">Title, template, folder &amp; cover</string>
+    <string name="speed_dial_import_pdf_sub">Annotate PDFs with ink &amp; tape</string>
+    <string name="speed_dial_new_category_sub">Organize notes into nested folders</string>
+    <string name="checklist_progress">%1$d/%2$d done</string>
+    <string name="stroke_singular">%1$d stroke</string>
+    <string name="stroke_plural">%1$d strokes</string>
 </resources>

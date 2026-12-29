@@ -106,4 +106,19 @@
     <string name="lock_item_body">\"%1$s\" খুলতে আপনার App Lock PIN দিন।</string>
     <string name="lock_pin_required">প্রথমে সেটিংস → নিরাপত্তায় App Lock PIN সেট করুন।</string>
     <string name="lock_wrong_pin">ভুল PIN। আবার চেষ্টা করুন।</string>
+    <string name="sticky_filter_empty_title">এই রঙে কোনো স্টিকি নেই</string>
+    <string name="sticky_filter_empty_body">সব দেখুন বা এই রঙে নতুন স্টিকি নোট তৈরি করুন।</string>
+    <string name="sticky_show_all">সব দেখুন</string>
+    <string name="sticky_blank_placeholder">খালি স্টিকি নোট — সম্পাদনা করতে ট্যাপ করুন</string>
+    <string name="create_note_cover_color_label">কভার / অ্যাকসেন্ট রঙ</string>
+    <string name="create_note_add_category">+ বিভাগ যোগ করুন</string>
+    <string name="create_note_new_category_hint">নতুন বিভাগের নাম…</string>
+    <string name="create_note_category_label">বিভাগ</string>
+    <string name="create_note_tags_label">ট্যাগ</string>
+    <string name="speed_dial_new_note_sub">শিরোনাম, টেমপ্লেট, ফোল্ডার ও কভার</string>
+    <string name="speed_dial_import_pdf_sub">ইঙ্ক ও টেপ দিয়ে PDF অ্যানোটেট করুন</string>
+    <string name="speed_dial_new_category_sub">নোটগুলিকে নেস্টেড ফোল্ডারে সাজান</string>
+    <string name="checklist_progress">%1$d/%2$d সম্পন্ন</string>
+    <string name="stroke_singular">%1$d স্ট্রোক</string>
+    <string name="stroke_plural">%1$d স্ট্রোক</string>
 </resources>

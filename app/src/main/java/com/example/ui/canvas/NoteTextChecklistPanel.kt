@@ -137,7 +137,7 @@ fun NoteTextChecklistPanel(
     modifier = modifier
       .fillMaxSize()
       .verticalScroll(rememberScrollState())
-      .padding(start = 16.dp, end = 16.dp, top = 128.dp, bottom = 120.dp),
+      .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 36.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     // Quick Tools Row: Voice Dictation, Insert [[Link]], Attach Photo

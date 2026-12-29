@@ -160,8 +160,11 @@ fun AiAssistantSheet(
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onSurface,
           )
+          val strokeLabel =
+            if (strokeCount == 1) stringResource(R.string.stroke_singular, strokeCount)
+            else stringResource(R.string.stroke_plural, strokeCount)
           Text(
-            text = if (isAiConfigured) "$noteTitle • $strokeCount strokes" else "Add API key in Settings → Gemini AI",
+            text = if (isAiConfigured) "$noteTitle • $strokeLabel" else "Add API key in Settings → Gemini AI",
             style = MaterialTheme.typography.bodySmall,
             color = if (isAiConfigured) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
           )
