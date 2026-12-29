@@ -6,4 +6,7 @@
     <files-path
         name="shared_pdfs"
         path="exported_pdfs/" />
+    <cache-path
+        name="apk_updates"
+        path="apk_updates/" />
 </paths>

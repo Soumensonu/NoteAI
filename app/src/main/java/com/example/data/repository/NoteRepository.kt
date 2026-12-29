@@ -17,15 +17,20 @@ import com.example.data.local.NotePageEntity
 import com.example.data.local.NoteTagCrossRef
 import com.example.data.local.NoteTapeDao
 import com.example.data.local.NoteTapeEntity
+import com.example.data.local.StickyNoteDao
+import com.example.data.local.StickyNoteEntity
 import com.example.data.local.TagDao
 import com.example.data.local.TagEntity
 import com.example.data.model.CategoryDeletionImpact
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
 import com.example.data.model.InkTool
+import com.example.data.model.NoteContentJsonHelper
 import com.example.data.model.NoteItem
 import com.example.data.model.NoteLinkItem
 import com.example.data.model.PaperTemplate
+import com.example.data.model.StickyNoteColor
+import com.example.data.model.StickyNoteItem
 import com.example.data.model.SyncStatus
 import com.example.data.model.TagItem
 import com.example.data.remote.CategoryDto
@@ -67,6 +72,8 @@ interface NoteRepository {
     categoryId: Long? = null,
     coverColor: String = "#1D3557",
     initialTagNames: List<String> = emptyList(),
+    initialBodyText: String = "",
+    initialChecklistJson: String = "[]",
   ): NoteItem
   suspend fun renameNote(noteId: String, newTitle: String)
   suspend fun updateNoteTemplate(noteId: String, template: PaperTemplate)
@@ -75,7 +82,17 @@ interface NoteRepository {
   suspend fun togglePin(noteId: String, isPinned: Boolean)
   suspend fun reorderNotePin(noteId: String, newOrder: Int)
   suspend fun updateNoteOcrText(noteId: String, ocrText: String)
+  suspend fun updateNoteBodyText(noteId: String, bodyText: String)
+  suspend fun updateNoteChecklist(noteId: String, checklistJson: String)
+  suspend fun updateNoteImagePaths(noteId: String, imagePathsJson: String)
+  suspend fun updateNoteReminder(noteId: String, reminderAt: Long?)
+  suspend fun updateNoteLocked(noteId: String, isLocked: Boolean)
+  suspend fun moveNoteToTrash(noteId: String)
+  suspend fun restoreNoteFromTrash(noteId: String)
   suspend fun deleteNote(noteId: String)
+  fun observeTrashedNotes(): Flow<List<NoteItem>>
+  suspend fun emptyAllTrash()
+  suspend fun purgeExpiredTrash(retentionDays: Int = 30)
 
   // Vector Ink Pages
   suspend fun loadPageStrokes(noteId: String, pageIndex: Int = 0): List<DecodedStroke>
@@ -98,6 +115,7 @@ interface NoteRepository {
   suspend fun moveCategory(categoryId: Long, newParentId: Long?)
   suspend fun toggleCategoryPin(categoryId: Long, isPinned: Boolean)
   suspend fun reorderCategoryPin(categoryId: Long, newOrder: Int)
+  suspend fun updateCategoryLocked(categoryId: Long, isLocked: Boolean)
   suspend fun getCategoryDeletionImpact(categoryId: Long): CategoryDeletionImpact
   suspend fun deleteCategory(categoryId: Long)
 
@@ -134,6 +152,27 @@ interface NoteRepository {
   suspend fun saveAudioAttachment(audio: NoteAudioEntity)
   suspend fun updateAudioTranscript(audioId: String, transcript: String)
   suspend fun deleteAudioAttachment(audioId: String)
+
+  // Group 6: Sticky Notes Board & Widget
+  fun observeStickyNotes(): Flow<List<StickyNoteItem>>
+  fun observeTrashedStickyNotes(): Flow<List<StickyNoteItem>>
+  suspend fun getStickyNoteById(id: String): StickyNoteItem?
+  suspend fun createStickyNote(
+    title: String,
+    content: String,
+    color: StickyNoteColor = StickyNoteColor.YELLOW,
+    checklistJson: String = "[]",
+  ): StickyNoteItem
+  suspend fun updateStickyNote(item: StickyNoteItem)
+  suspend fun updateStickyColor(id: String, color: StickyNoteColor)
+  suspend fun toggleStickyPin(id: String, isPinned: Boolean)
+  suspend fun setStickyWidgetPinned(id: String, pinned: Boolean)
+  suspend fun reorderStickyNotes(orderedIds: List<String>)
+  suspend fun updateStickyReminder(id: String, reminderAt: Long?)
+  suspend fun moveStickyToTrash(id: String)
+  suspend fun restoreStickyFromTrash(id: String)
+  suspend fun deleteStickyForever(id: String)
+  suspend fun syncWikiLinks(sourceNoteId: String, bodyText: String)
 }
 
 class OfflineFirstNoteRepository(
@@ -144,6 +183,7 @@ class OfflineFirstNoteRepository(
   private val aiChatDao: AiChatDao,
   private val noteTapeDao: NoteTapeDao,
   private val noteAudioDao: NoteAudioDao,
+  private val stickyNoteDao: StickyNoteDao,
   private val remoteSync: RemoteSyncDataSource,
 ) : NoteRepository {
 
@@ -208,6 +248,8 @@ class OfflineFirstNoteRepository(
     categoryId: Long?,
     coverColor: String,
     initialTagNames: List<String>,
+    initialBodyText: String,
+    initialChecklistJson: String,
   ): NoteItem =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
@@ -225,6 +267,8 @@ class OfflineFirstNoteRepository(
           isPinned = false,
           pinOrder = 0,
           ocrText = "",
+          bodyText = initialBodyText,
+          checklistJson = initialChecklistJson.ifBlank { "[]" },
           audioPath = null,
           syncStatus = initialStatus.name,
           createdAt = now,
@@ -325,6 +369,76 @@ class OfflineFirstNoteRepository(
       val pendingStatus = if (remoteSync.isCloudEnabled) SyncStatus.PENDING else SyncStatus.LOCAL
       noteDao.updateNoteOcrText(noteId, ocrText, now, pendingStatus.name)
       pushNoteIfExists(noteId, now)
+    }
+  }
+
+  override suspend fun updateNoteBodyText(noteId: String, bodyText: String) {
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      val pendingStatus = if (remoteSync.isCloudEnabled) SyncStatus.PENDING else SyncStatus.LOCAL
+      noteDao.updateNoteBodyText(noteId, bodyText, now, pendingStatus.name)
+    }
+  }
+
+  override suspend fun updateNoteChecklist(noteId: String, checklistJson: String) {
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      val pendingStatus = if (remoteSync.isCloudEnabled) SyncStatus.PENDING else SyncStatus.LOCAL
+      noteDao.updateNoteChecklist(noteId, checklistJson.ifBlank { "[]" }, now, pendingStatus.name)
+    }
+  }
+
+  override suspend fun updateNoteImagePaths(noteId: String, imagePathsJson: String) {
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      val pendingStatus = if (remoteSync.isCloudEnabled) SyncStatus.PENDING else SyncStatus.LOCAL
+      noteDao.updateNoteImagePaths(noteId, imagePathsJson.ifBlank { "[]" }, now, pendingStatus.name)
+    }
+  }
+
+  override suspend fun updateNoteReminder(noteId: String, reminderAt: Long?) {
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      val pendingStatus = if (remoteSync.isCloudEnabled) SyncStatus.PENDING else SyncStatus.LOCAL
+      noteDao.updateNoteReminder(noteId, reminderAt, now, pendingStatus.name)
+    }
+  }
+
+  override suspend fun updateNoteLocked(noteId: String, isLocked: Boolean) {
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      val pendingStatus = if (remoteSync.isCloudEnabled) SyncStatus.PENDING else SyncStatus.LOCAL
+      noteDao.updateNoteLocked(noteId, isLocked, now, pendingStatus.name)
+    }
+  }
+
+  override suspend fun moveNoteToTrash(noteId: String) {
+    withContext(Dispatchers.IO) {
+      noteDao.moveNoteToTrash(noteId, System.currentTimeMillis())
+    }
+  }
+
+  override suspend fun restoreNoteFromTrash(noteId: String) {
+    withContext(Dispatchers.IO) {
+      noteDao.restoreNoteFromTrash(noteId, System.currentTimeMillis())
+    }
+  }
+
+  override fun observeTrashedNotes(): Flow<List<NoteItem>> =
+    noteDao.observeTrashedNotes().map { list -> list.map { it.toDomain() } }
+
+  override suspend fun emptyAllTrash() {
+    withContext(Dispatchers.IO) {
+      noteDao.emptyNoteTrash()
+      stickyNoteDao.emptyTrash()
+    }
+  }
+
+  override suspend fun purgeExpiredTrash(retentionDays: Int) {
+    withContext(Dispatchers.IO) {
+      val cutoff = System.currentTimeMillis() - retentionDays * 24L * 60L * 60L * 1000L
+      noteDao.purgeExpiredNoteTrash(cutoff)
+      stickyNoteDao.purgeExpiredTrash(cutoff)
     }
   }
 
@@ -453,6 +567,12 @@ class OfflineFirstNoteRepository(
     withContext(Dispatchers.IO) {
       categoryDao.updateCategoryPinOrder(categoryId, newOrder)
       categoryDao.getCategoryById(categoryId)?.let { remoteSync.pushCategory(it.toDto()) }
+    }
+  }
+
+  override suspend fun updateCategoryLocked(categoryId: Long, isLocked: Boolean) {
+    withContext(Dispatchers.IO) {
+      categoryDao.updateCategoryLocked(categoryId, isLocked)
     }
   }
 
@@ -677,6 +797,125 @@ class OfflineFirstNoteRepository(
     }
   }
 
+  // ---- Group 6: Sticky Notes Board & Widget ----
+
+  override fun observeStickyNotes(): Flow<List<StickyNoteItem>> =
+    stickyNoteDao.observeActiveStickyNotes().map { list -> list.map { it.toDomain() } }
+
+  override fun observeTrashedStickyNotes(): Flow<List<StickyNoteItem>> =
+    stickyNoteDao.observeTrashedStickyNotes().map { list -> list.map { it.toDomain() } }
+
+  override suspend fun getStickyNoteById(id: String): StickyNoteItem? =
+    withContext(Dispatchers.IO) { stickyNoteDao.getById(id)?.toDomain() }
+
+  override suspend fun createStickyNote(
+    title: String,
+    content: String,
+    color: StickyNoteColor,
+    checklistJson: String,
+  ): StickyNoteItem =
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      val nextOrder = stickyNoteDao.getMaxSortOrder() + 1
+      val entity =
+        StickyNoteEntity(
+          id = UUID.randomUUID().toString(),
+          title = title.trim(),
+          content = content,
+          checklistJson = checklistJson.ifBlank { "[]" },
+          colorKey = color.name,
+          isPinned = false,
+          sortOrder = nextOrder,
+          reminderAt = null,
+          isTrashed = false,
+          trashedAt = null,
+          isWidgetPinned = false,
+          createdAt = now,
+          updatedAt = now,
+        )
+      stickyNoteDao.upsert(entity)
+      entity.toDomain()
+    }
+
+  override suspend fun updateStickyNote(item: StickyNoteItem) {
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      stickyNoteDao.upsert(item.toEntity(updatedAt = now))
+    }
+  }
+
+  override suspend fun updateStickyColor(id: String, color: StickyNoteColor) {
+    withContext(Dispatchers.IO) {
+      stickyNoteDao.updateColor(id, color.name, System.currentTimeMillis())
+    }
+  }
+
+  override suspend fun toggleStickyPin(id: String, isPinned: Boolean) {
+    withContext(Dispatchers.IO) {
+      stickyNoteDao.updatePinned(id, isPinned, System.currentTimeMillis())
+    }
+  }
+
+  override suspend fun setStickyWidgetPinned(id: String, pinned: Boolean) {
+    withContext(Dispatchers.IO) {
+      stickyNoteDao.updateWidgetPinned(id, pinned, System.currentTimeMillis())
+    }
+  }
+
+  override suspend fun reorderStickyNotes(orderedIds: List<String>) {
+    withContext(Dispatchers.IO) {
+      orderedIds.forEachIndexed { index, id ->
+        stickyNoteDao.updateSortOrder(id, index)
+      }
+    }
+  }
+
+  override suspend fun updateStickyReminder(id: String, reminderAt: Long?) {
+    withContext(Dispatchers.IO) {
+      stickyNoteDao.updateReminder(id, reminderAt, System.currentTimeMillis())
+    }
+  }
+
+  override suspend fun moveStickyToTrash(id: String) {
+    withContext(Dispatchers.IO) {
+      stickyNoteDao.moveToTrash(id, System.currentTimeMillis())
+    }
+  }
+
+  override suspend fun restoreStickyFromTrash(id: String) {
+    withContext(Dispatchers.IO) {
+      stickyNoteDao.restoreFromTrash(id, System.currentTimeMillis())
+    }
+  }
+
+  override suspend fun deleteStickyForever(id: String) {
+    withContext(Dispatchers.IO) {
+      stickyNoteDao.deleteForever(id)
+    }
+  }
+
+  override suspend fun syncWikiLinks(sourceNoteId: String, bodyText: String) {
+    withContext(Dispatchers.IO) {
+      val titles = NoteContentJsonHelper.extractWikiLinkTitles(bodyText)
+      if (titles.isEmpty()) return@withContext
+      val allNotes = noteDao.getAllNotes().filter { !it.isTrashed && it.id != sourceNoteId }
+      val now = System.currentTimeMillis()
+      titles.forEach { targetTitle ->
+        val match = allNotes.firstOrNull { it.title.equals(targetTitle, ignoreCase = true) }
+        if (match != null) {
+          noteLinkDao.insertLink(
+            NoteLinkEntity(
+              sourceNoteId = sourceNoteId,
+              targetNoteId = match.id,
+              label = match.title,
+              createdAt = now,
+            )
+          )
+        }
+      }
+    }
+  }
+
   // ---- Helpers ----
 
   private suspend fun pushNoteIfExists(noteId: String, now: Long) {
@@ -705,8 +944,15 @@ class OfflineFirstNoteRepository(
       isPinned = isPinned,
       pinOrder = pinOrder,
       ocrText = ocrText,
+      bodyText = bodyText,
+      checklistJson = checklistJson,
       audioPath = audioPath,
       pdfUriPath = pdfUriPath,
+      imagePathsJson = imagePathsJson,
+      isTrashed = isTrashed,
+      trashedAt = trashedAt,
+      reminderAt = reminderAt,
+      isLocked = isLocked,
       syncStatus = SyncStatus.fromNameOrDefault(syncStatus),
       createdAt = createdAt,
       updatedAt = updatedAt,
@@ -738,7 +984,42 @@ class OfflineFirstNoteRepository(
       icon = icon,
       isPinned = isPinned,
       pinOrder = pinOrder,
+      isLocked = isLocked,
       createdAt = createdAt,
+    )
+
+  private fun StickyNoteEntity.toDomain(): StickyNoteItem =
+    StickyNoteItem(
+      id = id,
+      title = title,
+      content = content,
+      checklistJson = checklistJson,
+      color = StickyNoteColor.fromKeyOrDefault(colorKey),
+      isPinned = isPinned,
+      sortOrder = sortOrder,
+      reminderAt = reminderAt,
+      isTrashed = isTrashed,
+      trashedAt = trashedAt,
+      isWidgetPinned = isWidgetPinned,
+      createdAt = createdAt,
+      updatedAt = updatedAt,
+    )
+
+  private fun StickyNoteItem.toEntity(updatedAt: Long = this.updatedAt): StickyNoteEntity =
+    StickyNoteEntity(
+      id = id,
+      title = title,
+      content = content,
+      checklistJson = checklistJson,
+      colorKey = color.name,
+      isPinned = isPinned,
+      sortOrder = sortOrder,
+      reminderAt = reminderAt,
+      isTrashed = isTrashed,
+      trashedAt = trashedAt,
+      isWidgetPinned = isWidgetPinned,
+      createdAt = createdAt,
+      updatedAt = updatedAt,
     )
 
   private fun CategoryEntity.toDto(): CategoryDto =

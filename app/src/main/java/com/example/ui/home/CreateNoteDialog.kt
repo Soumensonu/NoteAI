@@ -54,7 +54,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
+import com.example.data.model.ChecklistItem
+import com.example.data.model.NoteContentJsonHelper
 import com.example.data.model.PaperTemplate
+import com.example.data.model.StarterTemplate
 import com.example.data.model.SuggestedTagNames
 import com.example.data.model.TagItem
 import com.example.ui.canvas.PaperTemplatePreview
@@ -76,11 +79,14 @@ fun CreateNoteDialog(
     categoryId: Long?,
     coverColor: String,
     tagNames: List<String>,
+    initialBodyText: String,
+    initialChecklistJson: String,
   ) -> Unit,
 ) {
   val focusManager = LocalFocusManager.current
 
   var title by remember { mutableStateOf("") }
+  var selectedStarter by remember { mutableStateOf(StarterTemplate.BLANK) }
   var selectedTemplate by remember { mutableStateOf(defaultTemplate) }
   var selectedCategoryId by remember { mutableStateOf(initialCategoryId) }
   var selectedCoverHex by remember { mutableStateOf(AccentColorPalette.first().hex) }
@@ -133,6 +139,39 @@ fun CreateNoteDialog(
           shape = RoundedCornerShape(14.dp),
           modifier = Modifier.fillMaxWidth().testTag("create_note_title_input"),
         )
+
+        // Starter Templates quick row
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = stringResource(R.string.starter_templates_label),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            StarterTemplate.entries.forEach { starter ->
+              val isSelected = selectedStarter == starter
+              FilterChip(
+                selected = isSelected,
+                onClick = {
+                  selectedStarter = starter
+                  if (starter != StarterTemplate.BLANK) {
+                    if (title.isBlank() || StarterTemplate.entries.any { it.defaultTitle == title }) {
+                      title = starter.defaultTitle
+                    }
+                    selectedTemplate = starter.paperTemplate
+                    selectedCoverHex = starter.defaultCoverHex
+                    selectedTags = starter.defaultTags.toSet()
+                  }
+                },
+                label = { Text(starter.displayName) },
+                modifier = Modifier.testTag("starter_template_${starter.name.lowercase()}"),
+              )
+            }
+          }
+        }
 
         // Category assignment
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -358,12 +397,17 @@ fun CreateNoteDialog(
       Button(
         onClick = {
           focusManager.clearFocus()
+          val checklistJson = NoteContentJsonHelper.encodeChecklist(
+            selectedStarter.checklistItems.map { ChecklistItem(text = it) }
+          )
           onCreate(
             title,
             selectedTemplate,
             selectedCategoryId,
             selectedCoverHex,
             selectedTags.toList(),
+            selectedStarter.bodyText,
+            checklistJson,
           )
         },
         shape = RoundedCornerShape(14.dp),

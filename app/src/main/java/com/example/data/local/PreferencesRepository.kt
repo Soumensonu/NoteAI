@@ -3,9 +3,11 @@ package com.example.data.local
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AppTextScale
 import com.example.data.model.AppThemeMode
 import com.example.data.model.PaperTemplate
 import com.example.ui.theme.FontPack
@@ -26,8 +28,10 @@ class PreferencesRepository(private val context: Context) {
   private val themeModeKey = stringPreferencesKey("app_theme_mode")
   private val themePresetKey = stringPreferencesKey("notebook_theme_preset")
   private val fontPackKey = stringPreferencesKey("notebook_font_pack")
+  private val textScaleKey = stringPreferencesKey("app_ui_text_scale")
   private val defaultTemplateKey = stringPreferencesKey("default_paper_template")
   private val appLanguageKey = stringPreferencesKey("app_language_code")
+  private val autoCheckUpdatesKey = booleanPreferencesKey("auto_check_updates_on_startup")
 
   val customFavoriteColors: Flow<List<Color>> =
     context.noteAiDataStore.data.map { prefs ->
@@ -57,6 +61,11 @@ class PreferencesRepository(private val context: Context) {
       FontPack.fromNameOrDefault(prefs[fontPackKey])
     }
 
+  val uiTextScale: Flow<AppTextScale> =
+    context.noteAiDataStore.data.map { prefs ->
+      AppTextScale.fromNameOrDefault(prefs[textScaleKey])
+    }
+
   val defaultPaperTemplate: Flow<PaperTemplate> =
     context.noteAiDataStore.data.map { prefs ->
       PaperTemplate.fromNameOrDefault(prefs[defaultTemplateKey])
@@ -65,6 +74,11 @@ class PreferencesRepository(private val context: Context) {
   val appLanguageCode: Flow<String> =
     context.noteAiDataStore.data.map { prefs ->
       prefs[appLanguageKey]?.takeIf { it.isNotBlank() } ?: "en"
+    }
+
+  val autoCheckUpdates: Flow<Boolean> =
+    context.noteAiDataStore.data.map { prefs ->
+      prefs[autoCheckUpdatesKey] ?: true
     }
 
   suspend fun saveFavoriteColor(color: Color) {
@@ -108,12 +122,20 @@ class PreferencesRepository(private val context: Context) {
     context.noteAiDataStore.edit { prefs -> prefs[fontPackKey] = pack.name }
   }
 
+  suspend fun setUiTextScale(scale: AppTextScale) {
+    context.noteAiDataStore.edit { prefs -> prefs[textScaleKey] = scale.name }
+  }
+
   suspend fun setDefaultPaperTemplate(template: PaperTemplate) {
     context.noteAiDataStore.edit { prefs -> prefs[defaultTemplateKey] = template.name }
   }
 
   suspend fun setAppLanguageCode(code: String) {
     context.noteAiDataStore.edit { prefs -> prefs[appLanguageKey] = code.ifBlank { "en" } }
+  }
+
+  suspend fun setAutoCheckUpdates(enabled: Boolean) {
+    context.noteAiDataStore.edit { prefs -> prefs[autoCheckUpdatesKey] = enabled }
   }
 
   companion object {

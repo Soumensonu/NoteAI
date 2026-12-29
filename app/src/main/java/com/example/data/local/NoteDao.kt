@@ -9,8 +9,11 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface NoteDao {
 
-  @Query("SELECT * FROM notes ORDER BY is_pinned DESC, pin_order ASC, updated_at DESC")
+  @Query("SELECT * FROM notes WHERE is_trashed = 0 ORDER BY is_pinned DESC, pin_order ASC, updated_at DESC")
   fun observeAllNotes(): Flow<List<NoteEntity>>
+
+  @Query("SELECT * FROM notes WHERE is_trashed = 1 ORDER BY trashed_at DESC, updated_at DESC")
+  fun observeTrashedNotes(): Flow<List<NoteEntity>>
 
   @Query("SELECT * FROM notes WHERE id = :noteId LIMIT 1")
   fun observeNoteById(noteId: String): Flow<NoteEntity?>
@@ -88,7 +91,34 @@ interface NoteDao {
     syncStatus: String,
   )
 
-  @Query("SELECT COALESCE(MAX(pin_order), 0) FROM notes WHERE is_pinned = 1")
+  @Query("UPDATE notes SET body_text = :bodyText, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
+  suspend fun updateNoteBodyText(noteId: String, bodyText: String, updatedAt: Long, syncStatus: String)
+
+  @Query("UPDATE notes SET checklist_json = :checklistJson, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
+  suspend fun updateNoteChecklist(noteId: String, checklistJson: String, updatedAt: Long, syncStatus: String)
+
+  @Query("UPDATE notes SET image_paths_json = :imagePathsJson, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
+  suspend fun updateNoteImagePaths(noteId: String, imagePathsJson: String, updatedAt: Long, syncStatus: String)
+
+  @Query("UPDATE notes SET reminder_at = :reminderAt, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
+  suspend fun updateNoteReminder(noteId: String, reminderAt: Long?, updatedAt: Long, syncStatus: String)
+
+  @Query("UPDATE notes SET is_locked = :isLocked, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
+  suspend fun updateNoteLocked(noteId: String, isLocked: Boolean, updatedAt: Long, syncStatus: String)
+
+  @Query("UPDATE notes SET is_trashed = 1, trashed_at = :trashedAt, is_pinned = 0, reminder_at = NULL, updated_at = :trashedAt WHERE id = :noteId")
+  suspend fun moveNoteToTrash(noteId: String, trashedAt: Long)
+
+  @Query("UPDATE notes SET is_trashed = 0, trashed_at = NULL, updated_at = :updatedAt WHERE id = :noteId")
+  suspend fun restoreNoteFromTrash(noteId: String, updatedAt: Long)
+
+  @Query("DELETE FROM notes WHERE is_trashed = 1")
+  suspend fun emptyNoteTrash()
+
+  @Query("DELETE FROM notes WHERE is_trashed = 1 AND trashed_at IS NOT NULL AND trashed_at < :cutoffMs")
+  suspend fun purgeExpiredNoteTrash(cutoffMs: Long)
+
+  @Query("SELECT COALESCE(MAX(pin_order), 0) FROM notes WHERE is_pinned = 1 AND is_trashed = 0")
   suspend fun getMaxPinnedNoteOrder(): Int
 
   @Query("DELETE FROM notes WHERE id = :noteId")

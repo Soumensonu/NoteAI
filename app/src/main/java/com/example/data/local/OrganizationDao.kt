@@ -36,6 +36,9 @@ interface CategoryDao {
   @Query("UPDATE categories SET pin_order = :pinOrder WHERE id = :categoryId")
   suspend fun updateCategoryPinOrder(categoryId: Long, pinOrder: Int)
 
+  @Query("UPDATE categories SET is_locked = :isLocked WHERE id = :categoryId")
+  suspend fun updateCategoryLocked(categoryId: Long, isLocked: Boolean)
+
   @Query("SELECT COALESCE(MAX(pin_order), 0) FROM categories WHERE is_pinned = 1")
   suspend fun getMaxPinnedCategoryOrder(): Int
 

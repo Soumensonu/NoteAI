@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
@@ -53,6 +54,7 @@ import com.example.data.local.AiConfigSnapshot
 import com.example.data.local.AiResponseLanguage
 import com.example.data.local.SecuritySettingsSnapshot
 import com.example.data.model.AppLanguage
+import com.example.data.model.AppTextScale
 import com.example.data.model.AppThemeMode
 import com.example.data.model.CategoryItem
 import com.example.data.model.PaperTemplate
@@ -90,9 +92,11 @@ fun SettingsScreen(
   themeMode: AppThemeMode,
   themePreset: NotebookThemePreset,
   fontPack: FontPack,
+  uiTextScale: AppTextScale = AppTextScale.NORMAL,
   appLanguageCode: String,
   defaultPaperTemplate: PaperTemplate,
   noteCount: Int,
+  trashCount: Int = 0,
   categories: List<CategoryItem>,
   tags: List<TagItem>,
   linkCount: Int,
@@ -106,7 +110,9 @@ fun SettingsScreen(
   isBackupBusy: Boolean,
   backupStatusMessage: String?,
   pendingBackupPreview: BackupPreview?,
+  pendingDriveRestorePreview: Pair<BackupPreview, String?>?,
   isCheckingUpdate: Boolean,
+  autoCheckUpdates: Boolean,
   updateCheckResult: UpdateCheckResult?,
   onSaveApiKey: (String) -> Boolean,
   onClearApiKey: () -> Unit,
@@ -119,8 +125,10 @@ fun SettingsScreen(
   onThemeModeChange: (AppThemeMode) -> Unit,
   onThemePresetChange: (NotebookThemePreset) -> Unit,
   onFontPackChange: (FontPack) -> Unit,
+  onUiTextScaleChange: (AppTextScale) -> Unit = {},
   onAppLanguageChange: (AppLanguage) -> Unit,
   onDefaultTemplateChange: (PaperTemplate) -> Unit,
+  onOpenRecycleBin: () -> Unit = {},
   onCreateCategory: () -> Unit,
   onEditCategory: (CategoryItem) -> Unit,
   onDeleteCategory: (CategoryItem) -> Unit,
@@ -136,7 +144,14 @@ fun SettingsScreen(
   onConfirmRestoreUri: (Uri) -> Unit,
   onClearBackupPreview: () -> Unit,
   onClearBackupStatus: () -> Unit,
+  onDriveConnectClick: () -> Unit,
   onDriveSyncNow: () -> Unit,
+  onDriveRestoreClick: () -> Unit,
+  onDriveDisconnectClick: () -> Unit,
+  onConfirmDriveRestore: () -> Unit,
+  onCancelDriveRestore: () -> Unit,
+  onClearDriveMessage: () -> Unit,
+  onToggleAutoCheckUpdates: (Boolean) -> Unit,
   onCheckForUpdates: () -> Unit,
   onClearUpdateResult: () -> Unit,
   modifier: Modifier = Modifier,
@@ -249,8 +264,13 @@ fun SettingsScreen(
 
             item(key = "tile_backup") {
               val backupSummary =
-                if (securitySettings.lastBackupTimestamp > 0L) "Local backup saved • Drive ready"
-                else "Local ZIP backup & Google Drive"
+                when {
+                  driveSyncStatus.isConnected ->
+                    "Connected • ${driveSyncStatus.connectedEmail ?: "Google Drive"}"
+                  securitySettings.lastBackupTimestamp > 0L ->
+                    "Local backup saved • Connect Drive"
+                  else -> "Local ZIP backup & Google Drive"
+                }
               SettingsHubTile(
                 title = stringResource(R.string.settings_backup_title),
                 subtitle = backupSummary,
@@ -285,6 +305,19 @@ fun SettingsScreen(
               )
             }
 
+            item(key = "tile_trash") {
+              SettingsHubTile(
+                title = stringResource(R.string.settings_trash_title),
+                subtitle =
+                  if (trashCount > 0) "$trashCount items in Recycle Bin"
+                  else stringResource(R.string.settings_trash_subtitle),
+                icon = Icons.Outlined.DeleteOutline,
+                accentColor = Color(0xFFE05A47),
+                testTag = "settings_hub_trash",
+                onClick = onOpenRecycleBin,
+              )
+            }
+
             item(key = "tile_about") {
               SettingsHubTile(
                 title = stringResource(R.string.settings_about_title),
@@ -303,10 +336,12 @@ fun SettingsScreen(
             themeMode = themeMode,
             themePreset = themePreset,
             fontPack = fontPack,
+            uiTextScale = uiTextScale,
             defaultPaperTemplate = defaultPaperTemplate,
             onThemeModeChange = onThemeModeChange,
             onThemePresetChange = onThemePresetChange,
             onFontPackChange = onFontPackChange,
+            onUiTextScaleChange = onUiTextScaleChange,
             onDefaultTemplateChange = onDefaultTemplateChange,
             onBack = { activePage = SettingsPage.HUB },
           )
@@ -351,7 +386,11 @@ fun SettingsScreen(
               importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
             },
             onClearBackupStatus = onClearBackupStatus,
+            onDriveConnectClick = onDriveConnectClick,
             onDriveSyncNow = onDriveSyncNow,
+            onDriveRestoreClick = onDriveRestoreClick,
+            onDriveDisconnectClick = onDriveDisconnectClick,
+            onClearDriveMessage = onClearDriveMessage,
             onBack = { activePage = SettingsPage.HUB },
           )
 
@@ -399,7 +438,9 @@ fun SettingsScreen(
             tagCount = tags.size,
             linkCount = linkCount,
             isCheckingUpdate = isCheckingUpdate,
+            autoCheckUpdates = autoCheckUpdates,
             updateResult = updateCheckResult,
+            onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
             onCheckForUpdates = onCheckForUpdates,
             onClearUpdateResult = onClearUpdateResult,
             onBack = { activePage = SettingsPage.HUB },
@@ -508,6 +549,54 @@ fun SettingsScreen(
             onClearBackupPreview()
           }
         ) { Text(stringResource(R.string.action_cancel)) }
+      },
+    )
+  }
+
+  pendingDriveRestorePreview?.let { (preview, _) ->
+    val exportedLabel =
+      remember(preview.exportedAt) {
+        if (preview.exportedAt <= 0L) "Unknown date"
+        else SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault()).format(Date(preview.exportedAt))
+      }
+    AlertDialog(
+      onDismissRequest = onCancelDriveRestore,
+      shape = RoundedCornerShape(24.dp),
+      title = { Text("Restore from Google Drive?") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Cloud backup saved: $exportedLabel. Restoring replaces your current local notes and folders.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text("${preview.noteCount} notes • ${preview.pageCount} pages", style = MaterialTheme.typography.labelMedium)
+              Text("${preview.categoryCount} folders • ${preview.tagCount} tags", style = MaterialTheme.typography.labelMedium)
+              Text("${preview.tapeCount} recall tapes • ${preview.audioCount} audio clips", style = MaterialTheme.typography.labelMedium)
+              Text("${preview.messageCount} AI chat messages", style = MaterialTheme.typography.labelMedium)
+            }
+          }
+          Text(
+            text = "Your Gemini API key and App Lock PIN remain untouched.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = onConfirmDriveRestore,
+          modifier = Modifier.testTag("confirm_drive_restore_button"),
+        ) { Text("Restore") }
+      },
+      dismissButton = {
+        TextButton(onClick = onCancelDriveRestore) { Text(stringResource(R.string.action_cancel)) }
       },
     )
   }

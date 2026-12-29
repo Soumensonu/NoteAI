@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
@@ -58,12 +59,15 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.NoteItem
 import com.example.data.model.PaperTemplate
+import com.example.data.model.StickyNoteColor
+import com.example.data.model.StickyNoteItem
 import com.example.data.model.TagItem
 import com.example.ui.canvas.PaperTemplatePreview
 import com.example.ui.components.GlassSurfaceCard
 import com.example.ui.components.formatNoteDate
 import com.example.ui.components.parseHexColor
 import com.example.ui.home.CompactNoteRow
+import com.example.ui.sticky.StickyNotesBoardContent
 import com.example.ui.theme.LocalNoteAiVisuals
 
 private val CuratedCoverPalettes =
@@ -78,13 +82,26 @@ private val CuratedCoverPalettes =
 fun NotebooksScreen(
   notes: List<NoteItem>,
   tags: List<TagItem>,
+  stickyNotes: List<StickyNoteItem> = emptyList(),
+  trashCount: Int = 0,
+  initialShowStickyTab: Boolean = false,
   onOpenNote: (String) -> Unit,
   onOpenNoteMetadata: (NoteItem) -> Unit,
   onTogglePin: (NoteItem) -> Unit,
   onRequestDeleteNote: (NoteItem) -> Unit,
+  onOpenRecycleBin: () -> Unit = {},
+  onCreateSticky: (StickyNoteColor) -> Unit = {},
+  onSaveSticky: (StickyNoteItem) -> Unit = {},
+  onChangeStickyColor: (String, StickyNoteColor) -> Unit = { _, _ -> },
+  onToggleStickyPin: (StickyNoteItem) -> Unit = {},
+  onToggleStickyWidgetPin: (StickyNoteItem) -> Unit = {},
+  onMoveSticky: (Int, Int) -> Unit = { _, _ -> },
+  onSetStickyReminder: (StickyNoteItem, Long?) -> Unit = { _, _ -> },
+  onDeleteStickyToTrash: (StickyNoteItem) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val visuals = LocalNoteAiVisuals.current
+  var showStickyTab by remember(initialShowStickyTab) { mutableStateOf(initialShowStickyTab) }
   var isGridView by remember { mutableStateOf(true) }
   var selectedTemplate by remember { mutableStateOf<PaperTemplate?>(null) }
   var selectedTagId by remember { mutableStateOf<Long?>(null) }
@@ -107,31 +124,83 @@ fun NotebooksScreen(
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
-            text = stringResource(R.string.nav_notebooks),
+            text = if (showStickyTab) stringResource(R.string.sticky_board_title) else stringResource(R.string.nav_notebooks),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
           )
           Text(
-            text = "${filteredNotes.size} of ${notes.size} notebooks",
+            text =
+              if (showStickyTab) "${stickyNotes.size} sticky notes"
+              else "${filteredNotes.size} of ${notes.size} notebooks",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        GlassSurfaceCard(
-          shape = RoundedCornerShape(14.dp),
-          elevation = 3.dp,
-          modifier = Modifier.testTag("notebooks_layout_toggle"),
-          onClick = { isGridView = !isGridView },
-        ) {
-          Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Outlined.GridView,
-              contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
-              tint = MaterialTheme.colorScheme.primary,
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          GlassSurfaceCard(
+            shape = RoundedCornerShape(14.dp),
+            elevation = 3.dp,
+            modifier = Modifier.testTag("notebooks_trash_button"),
+            onClick = onOpenRecycleBin,
+          ) {
+            Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = stringResource(R.string.trash_title),
+                tint = if (trashCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          if (!showStickyTab) {
+            GlassSurfaceCard(
+              shape = RoundedCornerShape(14.dp),
+              elevation = 3.dp,
+              modifier = Modifier.testTag("notebooks_layout_toggle"),
+              onClick = { isGridView = !isGridView },
+            ) {
+              Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Outlined.GridView,
+                  contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+              }
+            }
           }
         }
       }
+
+      // Segmented toggle: Notebooks | Sticky Notes
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        CoverFilterPill(
+          label = stringResource(R.string.nav_notebooks),
+          selected = !showStickyTab,
+          onClick = { showStickyTab = false },
+        )
+        CoverFilterPill(
+          label = "${stringResource(R.string.sticky_board_title)} (${stickyNotes.size})",
+          selected = showStickyTab,
+          onClick = { showStickyTab = true },
+        )
+      }
+
+      if (showStickyTab) {
+        StickyNotesBoardContent(
+          stickyNotes = stickyNotes,
+          onCreateSticky = onCreateSticky,
+          onSaveSticky = onSaveSticky,
+          onChangeColor = onChangeStickyColor,
+          onTogglePin = onToggleStickyPin,
+          onToggleWidgetPin = onToggleStickyWidgetPin,
+          onMoveSticky = onMoveSticky,
+          onSetReminder = onSetStickyReminder,
+          onDeleteToTrash = onDeleteStickyToTrash,
+          modifier = Modifier.fillMaxSize().weight(1f),
+        )
+      } else {
 
       // Template & Tag Glowing Filter Pills
       Row(
@@ -235,6 +304,7 @@ fun NotebooksScreen(
             )
           }
         }
+      }
       }
     }
   }
@@ -367,6 +437,20 @@ private fun TexturedNotebookCoverCard(
                 color = Color.White,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
+            }
+            if (note.isLocked) {
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.Black.copy(alpha = 0.65f),
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Lock,
+                  contentDescription = stringResource(R.string.action_lock),
+                  tint = Color(0xFFFFD166),
+                  modifier = Modifier.padding(4.dp).size(12.dp),
+                )
+              }
             }
             if (note.isPinned) {
               Surface(

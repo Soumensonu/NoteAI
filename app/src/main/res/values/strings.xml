@@ -10,9 +10,21 @@
     <string name="home_subtitle">Digital Notebook</string>
     <string name="home_search_hint">Search notes, categories, AI…</string>
     <string name="home_new_note">New note</string>
-    <string name="home_empty_title">Your desk is clear</string>
-    <string name="home_empty_body">Organize notes in nested folders, pin favorites, link ideas, and sketch with low-latency ink.</string>
-    <string name="home_empty_cta">Create note or category</string>
+    <string name="home_empty_title">Begin Your Next Big Idea</string>
+    <string name="home_empty_body">Sketch with low-latency ink, create nested folders, or brainstorm with Gemini AI. Everything starts here.</string>
+    <string name="home_empty_cta">New Note</string>
+    <string name="quick_ink_sketch">Ink Sketch</string>
+    <string name="quick_ai_note">AI Note</string>
+    <string name="quick_new_category">New Category</string>
+    <string name="quick_text_note">Quick Note</string>
+    <string name="fab_new_note">New Note</string>
+    <string name="account_sync_title">Google Drive Account</string>
+    <string name="account_not_connected">Not connected to Google Drive</string>
+    <string name="account_last_synced">Last backup: %1$s</string>
+    <string name="account_never_synced">No cloud backup yet</string>
+    <string name="account_connect">Connect Drive</string>
+    <string name="account_switch">Switch Account</string>
+    <string name="account_open_settings">Open Settings</string>
     <string name="home_pinned_section">Pinned</string>
     <string name="home_categories_section">Categories &amp; Notebooks</string>
     <string name="home_uncategorized_section">Uncategorized</string>
@@ -97,4 +109,78 @@
 
     <!-- Splash -->
     <string name="splash_tagline">NoteAI — Digital Notebook</string>
+
+    <!-- Actions (Extra) -->
+    <string name="action_save">Save</string>
+    <string name="action_lock">Lock</string>
+    <string name="action_unlock">Unlock</string>
+
+    <!-- Sticky Notes & Widget -->
+    <string name="sticky_board_title">Sticky Notes</string>
+    <string name="sticky_new">New Sticky</string>
+    <string name="sticky_edit_title">Edit Sticky Note</string>
+    <string name="sticky_body_label">Write a quick thought…</string>
+    <string name="sticky_quick_add_hint">Tap to jot a sticky note…</string>
+    <string name="sticky_empty_title">No sticky notes yet</string>
+    <string name="sticky_empty_body">Capture quick ideas, reminders, and color-coded lists. Pin your favorite right to your phone home screen.</string>
+    <string name="sticky_pin_widget">Show on widget</string>
+    <string name="sticky_untitled">Untitled Sticky</string>
+    <string name="widget_sticky_label">NoteAI Sticky</string>
+    <string name="widget_empty_title">No pinned sticky note</string>
+    <string name="widget_empty_body">Open NoteAI to pin a sticky note to your home screen.</string>
+    <string name="widget_tap_to_edit">Tap to open</string>
+    <string name="widget_sticky_description">View and jump straight to your pinned NoteAI sticky note.</string>
+
+    <!-- Recycle Bin / Trash -->
+    <string name="trash_title">Recycle Bin</string>
+    <string name="trash_auto_cleanup_note">Items are automatically deleted after 30 days.</string>
+    <string name="trash_days_remaining">%1$d days left</string>
+    <string name="trash_restore">Restore</string>
+    <string name="trash_delete_forever">Delete forever</string>
+    <string name="trash_empty_all">Empty Recycle Bin</string>
+    <string name="trash_empty_title">Recycle Bin is empty</string>
+    <string name="trash_empty_body">Deleted notes and sticky notes stay here for 30 days before permanent removal.</string>
+    <string name="trash_empty_confirm_body">Permanently delete all items in the Recycle Bin? This cannot be undone.</string>
+    <string name="trash_moved_snackbar">Moved to Recycle Bin</string>
+    <string name="trash_undo">Undo</string>
+
+    <!-- Reminders -->
+    <string name="reminder_set_title">Set Reminder</string>
+    <string name="reminder_tomorrow_morning">Tomorrow 9:00 AM</string>
+    <string name="reminder_pick_date_time">Pick Date &amp; Time</string>
+    <string name="reminder_clear">Clear Reminder</string>
+    <string name="reminder_default_body">Tap to open your reminder in NoteAI.</string>
+    <string name="reminder_snooze_15m">Snooze 15m</string>
+    <string name="reminder_mark_done">Done</string>
+
+    <!-- Editor Modes, Checklist, Dictation, Images & Links -->
+    <string name="mode_ink">Ink</string>
+    <string name="mode_text_checklist">Text &amp; List</string>
+    <string name="note_text_placeholder">Start writing… Type [[Note Title]] to link notes.</string>
+    <string name="checklist_title">Checklist</string>
+    <string name="checklist_auto_sort">Auto-move done</string>
+    <string name="checklist_add_hint">Add checklist item…</string>
+    <string name="voice_dictate">Dictate</string>
+    <string name="voice_dictate_prompt">Speak to dictate into your note</string>
+    <string name="voice_dictate_unavailable">Speech recognition is not available on this device.</string>
+    <string name="attach_image">Attach Photo</string>
+    <string name="attached_images_title">Attached Photos</string>
+    <string name="extract_ocr">Extract OCR</string>
+    <string name="insert_note_link">Link Note</string>
+    <string name="no_other_notes_to_link">Create another note first to add a wiki-link.</string>
+
+    <!-- Starter Templates & Exports -->
+    <string name="starter_templates_label">Starter Template</string>
+    <string name="export_markdown">Export Markdown (.md)</string>
+    <string name="export_plain_text">Export Plain Text (.txt)</string>
+
+    <!-- Font Size & Lock -->
+    <string name="settings_text_scale_title">Global Text Size</string>
+    <string name="settings_text_scale_subtitle">Scales text across the entire app immediately</string>
+    <string name="settings_trash_title">Recycle Bin</string>
+    <string name="settings_trash_subtitle">Restore deleted notes &amp; stickies (30-day history)</string>
+    <string name="lock_item_title">Unlock Protected Item</string>
+    <string name="lock_item_body">Enter your App Lock PIN to open \"%1$s\".</string>
+    <string name="lock_pin_required">Set an App Lock PIN in Settings → Security first.</string>
+    <string name="lock_wrong_pin">Incorrect PIN. Try again.</string>
 </resources>

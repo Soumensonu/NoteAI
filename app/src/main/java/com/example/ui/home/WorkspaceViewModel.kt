@@ -1,5 +1,7 @@
 package com.example.ui.home
 
+import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -14,6 +16,7 @@ import com.example.data.local.AppSecurityStorage
 import com.example.data.local.PreferencesRepository
 import com.example.data.local.SecuritySettingsSnapshot
 import com.example.data.model.AppLanguage
+import com.example.data.model.AppTextScale
 import com.example.data.model.AppThemeMode
 import com.example.data.model.CategoryDeletionImpact
 import com.example.data.model.CategoryHierarchyHelper
@@ -24,6 +27,8 @@ import com.example.data.model.NoteLinkItem
 import com.example.data.model.PaperTemplate
 import com.example.data.model.PinnedEntry
 import com.example.data.model.SearchFilter
+import com.example.data.model.StickyNoteColor
+import com.example.data.model.StickyNoteItem
 import com.example.data.model.TagItem
 import com.example.data.remote.AiActionType
 import com.example.data.remote.AiRequest
@@ -33,12 +38,15 @@ import com.example.data.remote.GeminiApiClient
 import com.example.data.remote.GeminiConnectionTestResult
 import com.example.data.remote.GeminiResult
 import com.example.data.repository.NoteRepository
+import com.example.data.sync.DriveRestorePrepareResult
+import com.example.data.sync.DriveSyncResult
 import com.example.data.sync.DriveSyncStatus
 import com.example.data.sync.GoogleDriveSyncManager
 import com.example.data.update.GitHubUpdateChecker
 import com.example.data.update.UpdateCheckResult
 import com.example.ui.theme.FontPack
 import com.example.ui.theme.NotebookThemePreset
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +56,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -56,6 +65,9 @@ import kotlinx.coroutines.withContext
 
 data class WorkspaceUiState(
   val notes: List<NoteItem> = emptyList(),
+  val stickyNotes: List<StickyNoteItem> = emptyList(),
+  val trashedNotes: List<NoteItem> = emptyList(),
+  val trashedStickyNotes: List<StickyNoteItem> = emptyList(),
   val categories: List<CategoryItem> = emptyList(),
   val tags: List<TagItem> = emptyList(),
   val allLinks: List<NoteLinkItem> = emptyList(),
@@ -68,10 +80,12 @@ data class WorkspaceUiState(
   val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
   val themePreset: NotebookThemePreset = NotebookThemePreset.MIDNIGHT_GLASS,
   val fontPack: FontPack = FontPack.MODERN_SANS,
+  val uiTextScale: AppTextScale = AppTextScale.NORMAL,
   val appLanguageCode: String = "en",
   val defaultPaperTemplate: PaperTemplate = PaperTemplate.DOT_GRID,
   val isLoaded: Boolean = false,
 ) {
+  val trashCount: Int get() = trashedNotes.size + trashedStickyNotes.size
   val filteredNotes: List<NoteItem>
     get() {
       val q = searchQuery.trim().lowercase()
@@ -128,7 +142,14 @@ class WorkspaceViewModel(
   private val backupManager: NoteAiBackupManager,
   private val driveSyncManager: GoogleDriveSyncManager,
   private val updateChecker: GitHubUpdateChecker,
+  private val onStickyNotesChanged: () -> Unit = {},
 ) : ViewModel() {
+
+  init {
+    viewModelScope.launch {
+      noteRepository.purgeExpiredTrash(30)
+    }
+  }
 
   private val searchQueryFlow = MutableStateFlow("")
   private val searchFilterFlow = MutableStateFlow(SearchFilter.ALL)
@@ -188,11 +209,39 @@ class WorkspaceViewModel(
   // Group 5: Google Drive Cloud Sync & GitHub OTA Update Check
   val driveSyncStatus: StateFlow<DriveSyncStatus> = driveSyncManager.statusFlow
 
+  private val _pendingDriveRestorePreview = MutableStateFlow<Pair<BackupPreview, String?>?>(null)
+  val pendingDriveRestorePreview: StateFlow<Pair<BackupPreview, String?>?> =
+    _pendingDriveRestorePreview.asStateFlow()
+
+  private val _driveConsentIntent = MutableStateFlow<Intent?>(null)
+  val driveConsentIntent: StateFlow<Intent?> = _driveConsentIntent.asStateFlow()
+
+  val autoCheckUpdates: StateFlow<Boolean> =
+    preferencesRepository.autoCheckUpdates.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = true,
+    )
+
+  private var didRunStartupUpdateCheck = false
+
   private val _isCheckingUpdate = MutableStateFlow(false)
   val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
 
   private val _updateCheckResult = MutableStateFlow<UpdateCheckResult?>(null)
   val updateCheckResult: StateFlow<UpdateCheckResult?> = _updateCheckResult.asStateFlow()
+
+  private val _isDownloadingUpdate = MutableStateFlow(false)
+  val isDownloadingUpdate: StateFlow<Boolean> = _isDownloadingUpdate.asStateFlow()
+
+  private val _updateDownloadProgress = MutableStateFlow(0f)
+  val updateDownloadProgress: StateFlow<Float> = _updateDownloadProgress.asStateFlow()
+
+  private val _updateDownloadError = MutableStateFlow<String?>(null)
+  val updateDownloadError: StateFlow<String?> = _updateDownloadError.asStateFlow()
+
+  private val _downloadedApkFile = MutableStateFlow<File?>(null)
+  val downloadedApkFile: StateFlow<File?> = _downloadedApkFile.asStateFlow()
 
   val uiState: StateFlow<WorkspaceUiState> =
     combine(
@@ -216,13 +265,22 @@ class WorkspaceViewModel(
         preferencesRepository.themePreset,
         preferencesRepository.fontPack,
         preferencesRepository.appLanguageCode,
-      ) { preset, font, langCode ->
-        Triple(preset, font, langCode)
+        preferencesRepository.uiTextScale,
+      ) { preset, font, langCode, textScale ->
+        Quadruple(preset, font, langCode, textScale)
       },
-    ) { data, controls, appearance ->
+      combine(
+        noteRepository.observeStickyNotes(),
+        noteRepository.observeTrashedNotes(),
+        noteRepository.observeTrashedStickyNotes(),
+      ) { stickies, trashedNotes, trashedStickies ->
+        Triple(stickies, trashedNotes, trashedStickies)
+      },
+    ) { data, controls, appearance, extra ->
       val (notes, categories, tags, links) = data
       val (query, filter, theme, defaultTemplate) = controls
-      val (preset, font, langCode) = appearance
+      val (preset, font, langCode, textScale) = appearance
+      val (stickies, trashedNotes, trashedStickies) = extra
 
       val tree = CategoryHierarchyHelper.buildTree(categories, notes)
       val validCategoryIds = categories.map { it.id }.toSet()
@@ -249,6 +307,9 @@ class WorkspaceViewModel(
 
       WorkspaceUiState(
         notes = notes,
+        stickyNotes = stickies,
+        trashedNotes = trashedNotes,
+        trashedStickyNotes = trashedStickies,
         categories = categories,
         tags = tags,
         allLinks = links,
@@ -261,6 +322,7 @@ class WorkspaceViewModel(
         themeMode = theme,
         themePreset = preset,
         fontPack = font,
+        uiTextScale = textScale,
         appLanguageCode = langCode,
         defaultPaperTemplate = defaultTemplate,
         isLoaded = true,
@@ -303,6 +365,8 @@ class WorkspaceViewModel(
     categoryId: Long? = null,
     coverColor: String = "#1D3557",
     initialTagNames: List<String> = emptyList(),
+    initialBodyText: String = "",
+    initialChecklistJson: String = "[]",
     onCreated: (String) -> Unit,
   ) {
     viewModelScope.launch {
@@ -313,6 +377,8 @@ class WorkspaceViewModel(
           categoryId = categoryId,
           coverColor = coverColor,
           initialTagNames = initialTagNames,
+          initialBodyText = initialBodyText,
+          initialChecklistJson = initialChecklistJson,
         )
       onCreated(created.id)
     }
@@ -353,11 +419,149 @@ class WorkspaceViewModel(
     viewModelScope.launch { noteRepository.togglePin(noteId, pinned) }
   }
 
+  fun moveNoteToTrash(noteId: String) {
+    if (_chatContextNoteId.value == noteId) {
+      _chatContextNoteId.value = null
+    }
+    viewModelScope.launch { noteRepository.moveNoteToTrash(noteId) }
+  }
+
+  fun restoreNoteFromTrash(noteId: String) {
+    viewModelScope.launch { noteRepository.restoreNoteFromTrash(noteId) }
+  }
+
   fun deleteNote(noteId: String) {
     if (_chatContextNoteId.value == noteId) {
       _chatContextNoteId.value = null
     }
     viewModelScope.launch { noteRepository.deleteNote(noteId) }
+  }
+
+  fun updateNoteLocked(noteId: String, isLocked: Boolean) {
+    viewModelScope.launch { noteRepository.updateNoteLocked(noteId, isLocked) }
+  }
+
+  fun updateCategoryLocked(categoryId: Long, isLocked: Boolean) {
+    viewModelScope.launch { noteRepository.updateCategoryLocked(categoryId, isLocked) }
+  }
+
+  fun emptyAllTrash() {
+    viewModelScope.launch { noteRepository.emptyAllTrash() }
+  }
+
+  // Sticky Notes CRUD
+  fun createStickyNote(
+    title: String,
+    content: String,
+    color: StickyNoteColor = StickyNoteColor.YELLOW,
+    checklistJson: String = "[]",
+    isPinned: Boolean = false,
+    isWidgetPinned: Boolean = false,
+  ) {
+    viewModelScope.launch {
+      val created = noteRepository.createStickyNote(title, content, color, checklistJson)
+      if (isPinned) noteRepository.toggleStickyPin(created.id, true)
+      if (isWidgetPinned) noteRepository.setStickyWidgetPinned(created.id, true)
+      onStickyNotesChanged()
+    }
+  }
+
+  fun updateStickyNote(
+    id: String,
+    title: String,
+    content: String,
+    color: StickyNoteColor,
+    checklistJson: String,
+    isPinned: Boolean,
+    isWidgetPinned: Boolean,
+  ) {
+    viewModelScope.launch {
+      val now = System.currentTimeMillis()
+      val existing = noteRepository.getStickyNoteById(id)
+      val updated =
+        (existing ?: StickyNoteItem(
+          id = id,
+          title = title,
+          content = content,
+          color = color,
+          createdAt = now,
+          updatedAt = now,
+        ))
+          .copy(
+            title = title,
+            content = content,
+            color = color,
+            checklistJson = checklistJson,
+            isPinned = isPinned,
+            isWidgetPinned = isWidgetPinned,
+            updatedAt = now,
+          )
+      noteRepository.updateStickyNote(updated)
+      onStickyNotesChanged()
+    }
+  }
+
+  fun updateStickyColor(id: String, color: StickyNoteColor) {
+    viewModelScope.launch {
+      noteRepository.updateStickyColor(id, color)
+      onStickyNotesChanged()
+    }
+  }
+
+  fun toggleStickyPin(id: String, isPinned: Boolean) {
+    viewModelScope.launch {
+      noteRepository.toggleStickyPin(id, isPinned)
+      onStickyNotesChanged()
+    }
+  }
+
+  fun toggleStickyWidgetPin(id: String, isWidgetPinned: Boolean) {
+    viewModelScope.launch {
+      noteRepository.setStickyWidgetPinned(id, isWidgetPinned)
+      onStickyNotesChanged()
+    }
+  }
+
+  fun updateStickyReminder(id: String, reminderAt: Long?) {
+    viewModelScope.launch {
+      noteRepository.updateStickyReminder(id, reminderAt)
+      onStickyNotesChanged()
+    }
+  }
+
+  fun moveSticky(id: String, delta: Int) {
+    val list = uiState.value.stickyNotes.toMutableList()
+    val index = list.indexOfFirst { it.id == id }
+    if (index == -1) return
+    val target = (index + delta).coerceIn(0, list.lastIndex)
+    if (target == index) return
+    val moved = list.removeAt(index)
+    list.add(target, moved)
+    viewModelScope.launch {
+      noteRepository.reorderStickyNotes(list.map { it.id })
+      onStickyNotesChanged()
+    }
+  }
+
+  fun moveStickyToTrash(id: String) {
+    viewModelScope.launch {
+      noteRepository.moveStickyToTrash(id)
+      onStickyNotesChanged()
+    }
+  }
+
+  fun restoreStickyFromTrash(id: String) {
+    viewModelScope.launch {
+      noteRepository.restoreStickyFromTrash(id)
+      onStickyNotesChanged()
+    }
+  }
+
+  fun deleteStickyForever(id: String) {
+    viewModelScope.launch {
+      noteRepository.deleteStickyForever(id)
+      onStickyNotesChanged()
+    }
   }
 
   // Categories CRUD
@@ -462,6 +666,10 @@ class WorkspaceViewModel(
     viewModelScope.launch { preferencesRepository.setFontPack(pack) }
   }
 
+  fun setUiTextScale(scale: AppTextScale) {
+    viewModelScope.launch { preferencesRepository.setUiTextScale(scale) }
+  }
+
   fun setAppLanguage(language: AppLanguage) {
     viewModelScope.launch { preferencesRepository.setAppLanguageCode(language.code) }
     AppLanguage.applyLocale(language.code)
@@ -471,25 +679,124 @@ class WorkspaceViewModel(
     viewModelScope.launch { preferencesRepository.setDefaultPaperTemplate(template) }
   }
 
-  // Group 5: Google Drive Cloud Sync & GitHub Update Check
-  fun syncWithDrive() {
+  // Group 5: Google Drive Cloud Sync & GitHub OTA Update Check
+  fun getDriveSignInIntent(): Intent = driveSyncManager.getSignInIntent()
+
+  fun handleDriveSignInResult(data: Intent?) {
+    driveSyncManager.handleSignInResult(data)
+  }
+
+  fun disconnectDrive() {
     viewModelScope.launch {
-      driveSyncManager.syncNow()
+      _pendingDriveRestorePreview.value = null
+      driveSyncManager.disconnect()
     }
   }
 
-  fun checkForUpdates() {
+  fun syncWithDrive() {
+    viewModelScope.launch {
+      when (val result = driveSyncManager.syncNow()) {
+        is DriveSyncResult.NeedsConsent -> _driveConsentIntent.value = result.recoveryIntent
+        else -> Unit
+      }
+    }
+  }
+
+  fun prepareDriveRestore() {
+    viewModelScope.launch {
+      when (val result = driveSyncManager.prepareRestoreFromDrive()) {
+        is DriveRestorePrepareResult.Ready -> {
+          _pendingDriveRestorePreview.value = result.preview to result.modifiedTimeIso
+        }
+        is DriveRestorePrepareResult.NeedsConsent -> {
+          _driveConsentIntent.value = result.recoveryIntent
+        }
+        is DriveRestorePrepareResult.Failure -> Unit
+      }
+    }
+  }
+
+  fun confirmDriveRestore() {
+    _pendingDriveRestorePreview.value = null
+    viewModelScope.launch {
+      driveSyncManager.confirmRestoreFromDrive()
+    }
+  }
+
+  fun cancelDriveRestore() {
+    _pendingDriveRestorePreview.value = null
+    driveSyncManager.cancelRestorePreview()
+  }
+
+  fun clearDriveMessage() {
+    driveSyncManager.clearMessage()
+  }
+
+  fun consumeDriveConsentIntent() {
+    _driveConsentIntent.value = null
+  }
+
+  fun setAutoCheckUpdates(enabled: Boolean) {
+    viewModelScope.launch { preferencesRepository.setAutoCheckUpdates(enabled) }
+  }
+
+  fun maybeCheckForUpdatesOnStartup() {
+    if (didRunStartupUpdateCheck) return
+    didRunStartupUpdateCheck = true
+    viewModelScope.launch {
+      val enabled = preferencesRepository.autoCheckUpdates.first()
+      if (enabled) {
+        checkForUpdates(silentIfUpToDate = true)
+      }
+    }
+  }
+
+  fun checkForUpdates(silentIfUpToDate: Boolean = false) {
     if (_isCheckingUpdate.value) return
     _isCheckingUpdate.value = true
     viewModelScope.launch {
       val result = updateChecker.checkForUpdates()
-      _updateCheckResult.value = result
+      if (!silentIfUpToDate || result is UpdateCheckResult.UpdateAvailable) {
+        _updateCheckResult.value = result
+        _updateDownloadError.value = null
+        _downloadedApkFile.value = null
+        _updateDownloadProgress.value = 0f
+      }
       _isCheckingUpdate.value = false
     }
   }
 
+  fun downloadUpdateApk(context: Context, update: UpdateCheckResult.UpdateAvailable) {
+    val url = update.apkDownloadUrl ?: return
+    if (_isDownloadingUpdate.value) return
+    _isDownloadingUpdate.value = true
+    _updateDownloadError.value = null
+    _updateDownloadProgress.value = 0f
+    _downloadedApkFile.value = null
+
+    viewModelScope.launch {
+      val result =
+        updateChecker.downloadApk(
+          context = context,
+          downloadUrl = url,
+          suggestedFileName = update.apkFileName,
+          onProgress = { progress -> _updateDownloadProgress.value = progress },
+        )
+      result
+        .onSuccess { file -> _downloadedApkFile.value = file }
+        .onFailure { err ->
+          _updateDownloadError.value = err.message ?: "Could not download the update."
+        }
+      _isDownloadingUpdate.value = false
+    }
+  }
+
   fun clearUpdateResult() {
+    if (_isDownloadingUpdate.value) return
     _updateCheckResult.value = null
+    _updateDownloadError.value = null
+    _downloadedApkFile.value = null
+    _updateDownloadProgress.value = 0f
   }
 
   // Group 3: Gemini AI Settings Actions
@@ -796,6 +1103,7 @@ class WorkspaceViewModel(
     private val backupManager: NoteAiBackupManager,
     private val driveSyncManager: GoogleDriveSyncManager,
     private val updateChecker: GitHubUpdateChecker,
+    private val onStickyNotesChanged: () -> Unit = {},
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -809,6 +1117,7 @@ class WorkspaceViewModel(
         backupManager = backupManager,
         driveSyncManager = driveSyncManager,
         updateChecker = updateChecker,
+        onStickyNotesChanged = onStickyNotesChanged,
       ) as T
     }
   }

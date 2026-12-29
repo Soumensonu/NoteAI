@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Activity
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -11,13 +12,26 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Settings
@@ -27,13 +41,14 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -43,17 +58,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
@@ -67,11 +88,22 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.data.local.AppSecurityStorage
 import com.example.data.media.PdfDocumentHelper
+import com.example.data.model.AppTextScale
 import com.example.data.model.AppThemeMode
 import com.example.data.model.CategoryDeletionImpact
 import com.example.data.model.CategoryItem
 import com.example.data.model.NoteItem
+import com.example.data.model.PaperTemplate
 import com.example.data.model.SearchFilter
+import com.example.data.model.StickyNoteColor
+import com.example.data.reminders.ReminderScheduler
+import com.example.data.sync.DriveSyncStatus
+import com.example.data.update.GitHubUpdateChecker
+import com.example.data.update.UpdateCheckResult
+import com.example.widget.StickyNoteWidgetProvider
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.ui.aichat.AiChatScreen
 import com.example.ui.canvas.DrawingCanvasScreen
 import com.example.ui.canvas.DrawingViewModel
@@ -84,16 +116,20 @@ import com.example.ui.components.DeleteCategoryDialog
 import com.example.ui.components.MoveCategoryDialog
 import com.example.ui.components.NoteAiAmbientBackground
 import com.example.ui.components.NoteMetadataSheet
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.home.CreateNoteDialog
 import com.example.ui.home.HomeDashboardScreen
 import com.example.ui.home.WorkspaceViewModel
 import com.example.ui.notebooks.NotebooksScreen
 import com.example.ui.security.AppLockScreen
+import com.example.ui.security.VerifyPinDialog
 import com.example.ui.settings.SettingsScreen
+import com.example.ui.sticky.StickyNotesStandaloneScreen
 import com.example.ui.theme.FontPack
 import com.example.ui.theme.LocalNoteAiVisuals
 import com.example.ui.theme.NoteAiTheme
 import com.example.ui.theme.NotebookThemePreset
+import com.example.ui.trash.RecycleBinScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,6 +163,10 @@ class MainActivity : AppCompatActivity() {
         .collectAsStateWithLifecycle(initialValue = NotebookThemePreset.MIDNIGHT_GLASS)
       val fontPack by appContainer.preferencesRepository.fontPack
         .collectAsStateWithLifecycle(initialValue = FontPack.MODERN_SANS)
+      val uiTextScale by appContainer.preferencesRepository.uiTextScale
+        .collectAsStateWithLifecycle(initialValue = AppTextScale.NORMAL)
+      val appLanguageCode by appContainer.preferencesRepository.appLanguageCode
+        .collectAsStateWithLifecycle(initialValue = "en")
       val securitySettings by appContainer.appSecurityStorage.settingsFlow
         .collectAsStateWithLifecycle()
       val lifecycleOwner = LocalLifecycleOwner.current
@@ -173,9 +213,26 @@ class MainActivity : AppCompatActivity() {
         darkTheme = darkTheme,
         themePreset = themePreset,
         fontPack = fontPack,
+        textScale = uiTextScale,
+        languageCode = appLanguageCode,
       ) {
         CompositionLocalProvider(LocalTextureStore provides appContainer.textureBitmapStore) {
           val navController = rememberNavController()
+          val initialOpenStickyBoard = remember {
+            intent?.getBooleanExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_BOARD, false) == true
+          }
+          val initialOpenStickyId = remember {
+            intent?.getStringExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_ID)
+          }
+          val initialOpenNoteId = remember {
+            intent?.getStringExtra("extra_open_note_id")
+          }
+
+          LaunchedEffect(initialOpenNoteId) {
+            if (!initialOpenNoteId.isNullOrBlank()) {
+              navController.navigate(DrawingCanvasRoute(noteId = initialOpenNoteId))
+            }
+          }
 
           Box(modifier = Modifier.fillMaxSize()) {
             NavHost(
@@ -196,11 +253,16 @@ class MainActivity : AppCompatActivity() {
                         backupManager = appContainer.backupManager,
                         driveSyncManager = appContainer.driveSyncManager,
                         updateChecker = appContainer.updateChecker,
+                        onStickyNotesChanged = {
+                          StickyNoteWidgetProvider.refreshAll(applicationContext)
+                        },
                       )
                   )
 
                 WorkspaceShellScreen(
                   viewModel = workspaceViewModel,
+                  initialOpenStickyBoard = initialOpenStickyBoard,
+                  initialOpenStickyId = initialOpenStickyId,
                   onOpenNote = { noteId ->
                     navController.navigate(DrawingCanvasRoute(noteId = noteId))
                   },
@@ -255,6 +317,8 @@ class MainActivity : AppCompatActivity() {
 @Composable
 private fun WorkspaceShellScreen(
   viewModel: WorkspaceViewModel,
+  initialOpenStickyBoard: Boolean = false,
+  initialOpenStickyId: String? = null,
   onOpenNote: (String) -> Unit,
   onExitApp: () -> Unit,
 ) {
@@ -274,8 +338,15 @@ private fun WorkspaceShellScreen(
   val backupStatusMessage by viewModel.backupStatusMessage.collectAsStateWithLifecycle()
   val pendingBackupPreview by viewModel.pendingBackupPreview.collectAsStateWithLifecycle()
   val driveSyncStatus by viewModel.driveSyncStatus.collectAsStateWithLifecycle()
+  val pendingDriveRestorePreview by viewModel.pendingDriveRestorePreview.collectAsStateWithLifecycle()
+  val driveConsentIntent by viewModel.driveConsentIntent.collectAsStateWithLifecycle()
   val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+  val autoCheckUpdates by viewModel.autoCheckUpdates.collectAsStateWithLifecycle()
   val updateCheckResult by viewModel.updateCheckResult.collectAsStateWithLifecycle()
+  val isDownloadingUpdate by viewModel.isDownloadingUpdate.collectAsStateWithLifecycle()
+  val updateDownloadProgress by viewModel.updateDownloadProgress.collectAsStateWithLifecycle()
+  val updateDownloadError by viewModel.updateDownloadError.collectAsStateWithLifecycle()
+  val downloadedApkFile by viewModel.downloadedApkFile.collectAsStateWithLifecycle()
 
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -284,6 +355,39 @@ private fun WorkspaceShellScreen(
   var currentTab by remember { mutableStateOf(MainTab.HOME) }
   var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
   var categoryBackStack by remember { mutableStateOf<List<Long>>(emptyList()) }
+
+  // Google Sign-In launcher for Drive AppData backup/sync
+  val driveSignInLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+      viewModel.handleDriveSignInResult(result.data)
+    }
+
+  // OAuth incremental consent recovery launcher (if Google Play Services asks for Drive scope consent)
+  val driveConsentLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+      if (result.resultCode == Activity.RESULT_OK) {
+        scope.launch {
+          snackbarHostState.showSnackbar("Google Drive permission approved. Tap Sync Now or Restore to continue.")
+        }
+      }
+    }
+
+  LaunchedEffect(driveConsentIntent) {
+    val intent = driveConsentIntent
+    if (intent != null) {
+      viewModel.consumeDriveConsentIntent()
+      runCatching { driveConsentLauncher.launch(intent) }
+    }
+  }
+
+  // Optional startup release check (silent unless a newer release is available)
+  LaunchedEffect(Unit) {
+    viewModel.maybeCheckForUpdatesOnStartup()
+  }
 
   val importPdfLauncher =
     rememberLauncherForActivityResult(
@@ -321,7 +425,25 @@ private fun WorkspaceShellScreen(
   var pendingDeleteCategory by remember { mutableStateOf<Pair<CategoryItem, CategoryDeletionImpact>?>(null) }
   var pendingDeleteNote by remember { mutableStateOf<NoteItem?>(null) }
   var metadataNoteId by remember { mutableStateOf<String?>(null) }
+  var showAccountSheet by remember { mutableStateOf(false) }
+  var showRecycleBin by remember { mutableStateOf(false) }
+  var showStickyOverlay by remember { mutableStateOf(initialOpenStickyBoard) }
+  var deepLinkStickyId by remember { mutableStateOf(initialOpenStickyId) }
+  var pendingUnlockNote by remember { mutableStateOf<NoteItem?>(null) }
   var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+  fun openNoteWithLockCheck(noteId: String) {
+    val target = uiState.notes.firstOrNull { it.id == noteId }
+    val parentLocked =
+      target?.categoryId?.let { cid ->
+        uiState.categories.firstOrNull { it.id == cid }?.isLocked == true
+      } == true
+    if (target != null && (target.isLocked || parentLocked) && securitySettings.hasPin) {
+      pendingUnlockNote = target
+    } else {
+      onOpenNote(noteId)
+    }
+  }
 
   fun openCategoryDetail(categoryId: Long) {
     if (selectedCategoryId == categoryId) return
@@ -351,6 +473,10 @@ private fun WorkspaceShellScreen(
   // Step-by-step Back Navigation: dialogs/sheets -> search -> category detail -> Home tab -> double-tap exit
   BackHandler {
     when {
+      pendingUnlockNote != null -> pendingUnlockNote = null
+      showRecycleBin -> showRecycleBin = false
+      showStickyOverlay -> showStickyOverlay = false
+      showAccountSheet -> showAccountSheet = false
       showCreateChoiceSheet -> showCreateChoiceSheet = false
       showCreateNoteDialog -> showCreateNoteDialog = false
       showCategoryEditor -> showCategoryEditor = false
@@ -378,6 +504,10 @@ private fun WorkspaceShellScreen(
 
   val showFab = currentTab == MainTab.HOME || currentTab == MainTab.NOTEBOOKS
   val visuals = LocalNoteAiVisuals.current
+  val fabCyan = Color(0xFF0EA5E9)
+  val fabBlue = Color(0xFF2563EB)
+  val fabViolet = Color(0xFF7C3AED)
+  val activeNavCyan = if (visuals.isDark) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary
 
   NoteAiAmbientBackground(showAiGlow = currentTab == MainTab.AI_CHAT) {
     Scaffold(
@@ -385,58 +515,154 @@ private fun WorkspaceShellScreen(
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       floatingActionButton = {
         if (showFab) {
-          FloatingActionButton(
-            onClick = { showCreateChoiceSheet = true },
-            shape = RoundedCornerShape(18.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp),
-            modifier = Modifier.testTag("home_fab_add"),
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(imageVector = Icons.Rounded.Add, contentDescription = stringResource(R.string.home_empty_cta))
+            // Primary Extended Pill FAB: "+ New Note" with cyan-blue -> violet glow
+            Surface(
+              modifier =
+                Modifier
+                  .height(54.dp)
+                  .shadow(
+                    elevation = 14.dp,
+                    shape = RoundedCornerShape(28.dp),
+                    ambientColor = fabCyan.copy(alpha = 0.55f),
+                    spotColor = fabViolet.copy(alpha = 0.55f),
+                  )
+                  .clip(RoundedCornerShape(28.dp))
+                  .clickable { showCreateChoiceSheet = true }
+                  .testTag("home_fab_add"),
+              shape = RoundedCornerShape(28.dp),
+              color = Color.Transparent,
+              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+            ) {
+              Row(
+                modifier =
+                  Modifier
+                    .background(Brush.horizontalGradient(listOf(fabCyan, fabBlue, fabViolet)))
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Add,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(21.dp),
+                )
+                Text(
+                  text = stringResource(R.string.fab_new_note),
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.SemiBold,
+                  color = Color.White,
+                )
+              }
+            }
+
+            // Secondary Circular FAB: Sparkle AI Chat launcher
+            Surface(
+              modifier =
+                Modifier
+                  .size(54.dp)
+                  .shadow(
+                    elevation = 12.dp,
+                    shape = CircleShape,
+                    ambientColor = fabViolet.copy(alpha = 0.45f),
+                    spotColor = fabCyan.copy(alpha = 0.40f),
+                  )
+                  .clip(CircleShape)
+                  .clickable { currentTab = MainTab.AI_CHAT }
+                  .testTag("home_fab_ai"),
+              shape = CircleShape,
+              color = if (visuals.isDark) Color(0xFF141D33).copy(alpha = 0.94f) else visuals.glassSurfaceElevated,
+              border =
+                BorderStroke(
+                  width = 1.4.dp,
+                  brush = Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFFA78BFA))),
+                ),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Rounded.AutoAwesome,
+                  contentDescription = stringResource(R.string.nav_ai_chat),
+                  tint = if (visuals.isDark) Color(0xFFC4B5FD) else Color(0xFF7C3AED),
+                  modifier = Modifier.size(23.dp),
+                )
+              }
+            }
           }
         }
       },
       bottomBar = {
         Surface(
           color = visuals.bottomBarGlass,
-          border = BorderStroke(1.dp, visuals.glassBorderTop.copy(alpha = 0.55f)),
-          shadowElevation = 10.dp,
+          shadowElevation = 12.dp,
         ) {
-          NavigationBar(
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp,
-          ) {
-            MainTab.entries.forEach { tab ->
-              val selected = currentTab == tab
-              val label = stringResource(tab.labelRes)
-              val icon =
-                when (tab) {
-                  MainTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
-                  MainTab.NOTEBOOKS -> if (selected) Icons.Rounded.LibraryBooks else Icons.Outlined.LibraryBooks
-                  MainTab.AI_CHAT -> if (selected) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome
-                  MainTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
-                }
-              NavigationBarItem(
-                selected = selected,
-                onClick = {
-                  if (tab == MainTab.HOME && currentTab == MainTab.HOME) {
-                    selectedCategoryId = null
-                    categoryBackStack = emptyList()
+          Column {
+            HorizontalDivider(
+              thickness = 0.8.dp,
+              color =
+                if (visuals.isDark) Color(0xFF38BDF8).copy(alpha = 0.18f)
+                else visuals.glassBorderBottom,
+            )
+            NavigationBar(
+              containerColor = Color.Transparent,
+              tonalElevation = 0.dp,
+            ) {
+              MainTab.entries.forEach { tab ->
+                val selected = currentTab == tab
+                val label = stringResource(tab.labelRes)
+                val icon =
+                  when (tab) {
+                    MainTab.HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+                    MainTab.NOTEBOOKS -> if (selected) Icons.Rounded.LibraryBooks else Icons.Outlined.LibraryBooks
+                    MainTab.AI_CHAT -> if (selected) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome
+                    MainTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
                   }
-                  currentTab = tab
-                },
-                icon = { Icon(imageVector = icon, contentDescription = label) },
-                label = { Text(label, maxLines = 1) },
-                colors = NavigationBarItemDefaults.colors(
-                  selectedIconColor = MaterialTheme.colorScheme.primary,
-                  selectedTextColor = MaterialTheme.colorScheme.primary,
-                  unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                  unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                  indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                ),
-                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}"),
-              )
+                NavigationBarItem(
+                  selected = selected,
+                  onClick = {
+                    if (tab == MainTab.HOME && currentTab == MainTab.HOME) {
+                      selectedCategoryId = null
+                      categoryBackStack = emptyList()
+                    }
+                    currentTab = tab
+                  },
+                  icon = {
+                    Icon(
+                      imageVector = icon,
+                      contentDescription = label,
+                      modifier =
+                        if (selected && visuals.isDark) {
+                          Modifier.shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = activeNavCyan,
+                            spotColor = activeNavCyan,
+                          )
+                        } else Modifier,
+                    )
+                  },
+                  label = {
+                    Text(
+                      text = label,
+                      maxLines = 1,
+                      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                  },
+                  colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = activeNavCyan,
+                    selectedTextColor = activeNavCyan,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    indicatorColor =
+                      if (visuals.isDark) Color(0xFF0EA5E9).copy(alpha = 0.22f)
+                      else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                  ),
+                  modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}"),
+                )
+              }
             }
           }
         }
@@ -457,7 +683,7 @@ private fun WorkspaceShellScreen(
                 categoryBackStack = emptyList()
               },
               onOpenCategory = ::openCategoryDetail,
-              onOpenNote = onOpenNote,
+              onOpenNote = ::openNoteWithLockCheck,
               onOpenNoteMetadata = { note -> metadataNoteId = note.id },
               onRequestDeleteNote = { note -> pendingDeleteNote = note },
               onToggleNotePin = { note -> viewModel.toggleNotePin(note.id, !note.isPinned) },
@@ -482,13 +708,14 @@ private fun WorkspaceShellScreen(
           } else {
             HomeDashboardScreen(
               uiState = uiState,
+              driveSyncStatus = driveSyncStatus,
               expandedCategoryIds = expandedCategoryIds,
               onSearchQueryChange = viewModel::onSearchQueryChange,
               onSearchFilterChange = viewModel::onSearchFilterChange,
               onClearSearch = viewModel::clearSearch,
               onToggleCategoryExpanded = viewModel::toggleCategoryExpanded,
               onOpenCategory = ::openCategoryDetail,
-              onOpenNote = onOpenNote,
+              onOpenNote = ::openNoteWithLockCheck,
               onOpenNoteMetadata = { note -> metadataNoteId = note.id },
               onRequestDeleteNote = { note -> pendingDeleteNote = note },
               onToggleNotePin = { note -> viewModel.toggleNotePin(note.id, !note.isPinned) },
@@ -506,15 +733,46 @@ private fun WorkspaceShellScreen(
               onRequestDeleteCategory = ::requestDeleteCategory,
               onToggleCategoryPin = { cat -> viewModel.toggleCategoryPin(cat.id, !cat.isPinned) },
               onReorderPinned = viewModel::movePinnedEntry,
-              onRequestCreateFirst = { showCreateChoiceSheet = true },
-              onProfileClick = {
-                scope.launch {
-                  snackbarHostState.showSnackbar(
-                    if (uiState.isCloudSyncEnabled) "Cloud sync active"
-                    else "Saved privately on this device"
-                  )
+              onQuickInkSketch = {
+                viewModel.createNote(
+                  title = "Ink Sketch",
+                  template = PaperTemplate.DOT_GRID,
+                  categoryId = null,
+                  coverColor = "#0EA5E9",
+                  onCreated = onOpenNote,
+                )
+              },
+              onQuickAiNote = {
+                viewModel.createNote(
+                  title = "AI Brainstorm",
+                  template = PaperTemplate.RULED,
+                  categoryId = null,
+                  coverColor = "#7C3AED",
+                  onCreated = onOpenNote,
+                )
+              },
+              onQuickNewCategory = {
+                editingCategory = null
+                createCategoryParentId = null
+                showCategoryEditor = true
+              },
+              onQuickTextNote = {
+                createNoteInitialCategoryId = null
+                showCreateNoteDialog = true
+              },
+              onOpenStickyNotes = { showStickyOverlay = true },
+              onOpenRecycleBin = { showRecycleBin = true },
+              onCloudSyncClick = {
+                if (driveSyncStatus.isConnected) {
+                  viewModel.syncWithDrive()
+                  scope.launch {
+                    snackbarHostState.showSnackbar("Syncing notes to Google Drive…")
+                  }
+                } else {
+                  showAccountSheet = true
                 }
               },
+              onProfileClick = { showAccountSheet = true },
             )
           }
         }
@@ -523,10 +781,55 @@ private fun WorkspaceShellScreen(
           NotebooksScreen(
             notes = uiState.notes,
             tags = uiState.tags,
-            onOpenNote = onOpenNote,
+            stickyNotes = uiState.stickyNotes,
+            trashCount = uiState.trashCount,
+            onOpenNote = ::openNoteWithLockCheck,
             onOpenNoteMetadata = { note -> metadataNoteId = note.id },
             onTogglePin = { note -> viewModel.toggleNotePin(note.id, !note.isPinned) },
             onRequestDeleteNote = { note -> pendingDeleteNote = note },
+            onOpenRecycleBin = { showRecycleBin = true },
+            onCreateSticky = { color ->
+              viewModel.createStickyNote(title = "", content = "", color = color)
+            },
+            onSaveSticky = { sticky ->
+              viewModel.updateStickyNote(
+                id = sticky.id,
+                title = sticky.title,
+                content = sticky.content,
+                color = sticky.color,
+                checklistJson = sticky.checklistJson,
+                isPinned = sticky.isPinned,
+                isWidgetPinned = sticky.isWidgetPinned,
+              )
+            },
+            onChangeStickyColor = { id, color -> viewModel.updateStickyColor(id, color) },
+            onToggleStickyPin = { sticky -> viewModel.toggleStickyPin(sticky.id, !sticky.isPinned) },
+            onToggleStickyWidgetPin = { sticky ->
+              viewModel.toggleStickyWidgetPin(sticky.id, !sticky.isWidgetPinned)
+            },
+            onMoveSticky = { from, to ->
+              val item = uiState.stickyNotes.getOrNull(from)
+              if (item != null) viewModel.moveSticky(item.id, to - from)
+            },
+            onSetStickyReminder = { sticky, ts ->
+              viewModel.updateStickyReminder(sticky.id, ts)
+              if (ts != null) {
+                ReminderScheduler.scheduleReminder(
+                  context = context,
+                  targetId = sticky.id,
+                  targetType = "sticky",
+                  title = sticky.title.ifBlank { "Sticky Note" },
+                  body = sticky.content.take(120),
+                  triggerAtMs = ts,
+                )
+              } else {
+                ReminderScheduler.cancelReminder(context, sticky.id, "sticky")
+              }
+            },
+            onDeleteStickyToTrash = { sticky ->
+              viewModel.moveStickyToTrash(sticky.id)
+              scope.launch { snackbarHostState.showSnackbar("Sticky note moved to Recycle Bin") }
+            },
           )
 
         MainTab.AI_CHAT ->
@@ -552,9 +855,11 @@ private fun WorkspaceShellScreen(
             themeMode = uiState.themeMode,
             themePreset = uiState.themePreset,
             fontPack = uiState.fontPack,
+            uiTextScale = uiState.uiTextScale,
             appLanguageCode = uiState.appLanguageCode,
             defaultPaperTemplate = uiState.defaultPaperTemplate,
             noteCount = uiState.notes.size,
+            trashCount = uiState.trashCount,
             categories = uiState.categories,
             tags = uiState.tags,
             linkCount = uiState.allLinks.size,
@@ -568,7 +873,9 @@ private fun WorkspaceShellScreen(
             isBackupBusy = isBackupBusy,
             backupStatusMessage = backupStatusMessage,
             pendingBackupPreview = pendingBackupPreview,
+            pendingDriveRestorePreview = pendingDriveRestorePreview,
             isCheckingUpdate = isCheckingUpdate,
+            autoCheckUpdates = autoCheckUpdates,
             updateCheckResult = updateCheckResult,
             onSaveApiKey = viewModel::saveApiKey,
             onClearApiKey = viewModel::clearApiKey,
@@ -581,8 +888,10 @@ private fun WorkspaceShellScreen(
             onThemeModeChange = viewModel::setThemeMode,
             onThemePresetChange = viewModel::setThemePreset,
             onFontPackChange = viewModel::setFontPack,
+            onUiTextScaleChange = viewModel::setUiTextScale,
             onAppLanguageChange = viewModel::setAppLanguage,
             onDefaultTemplateChange = viewModel::setDefaultPaperTemplate,
+            onOpenRecycleBin = { showRecycleBin = true },
             onCreateCategory = {
               editingCategory = null
               createCategoryParentId = null
@@ -612,8 +921,22 @@ private fun WorkspaceShellScreen(
             },
             onClearBackupPreview = viewModel::clearBackupPreview,
             onClearBackupStatus = viewModel::clearBackupStatus,
+            onDriveConnectClick = {
+              runCatching { driveSignInLauncher.launch(viewModel.getDriveSignInIntent()) }
+                .onFailure {
+                  scope.launch {
+                    snackbarHostState.showSnackbar("Google Play Services sign-in is unavailable on this device.")
+                  }
+                }
+            },
             onDriveSyncNow = viewModel::syncWithDrive,
-            onCheckForUpdates = viewModel::checkForUpdates,
+            onDriveRestoreClick = viewModel::prepareDriveRestore,
+            onDriveDisconnectClick = viewModel::disconnectDrive,
+            onConfirmDriveRestore = viewModel::confirmDriveRestore,
+            onCancelDriveRestore = viewModel::cancelDriveRestore,
+            onClearDriveMessage = viewModel::clearDriveMessage,
+            onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+            onCheckForUpdates = { viewModel.checkForUpdates(silentIfUpToDate = false) },
             onClearUpdateResult = viewModel::clearUpdateResult,
           )
         }
@@ -648,7 +971,7 @@ private fun WorkspaceShellScreen(
       initialCategoryId = createNoteInitialCategoryId,
       defaultTemplate = uiState.defaultPaperTemplate,
       onDismiss = { showCreateNoteDialog = false },
-      onCreate = { title, template, categoryId, coverColor, tagNames ->
+      onCreate = { title, template, categoryId, coverColor, tagNames, initialBodyText, initialChecklistJson ->
         showCreateNoteDialog = false
         viewModel.createNote(
           title = title,
@@ -656,6 +979,8 @@ private fun WorkspaceShellScreen(
           categoryId = categoryId,
           coverColor = coverColor,
           initialTagNames = tagNames,
+          initialBodyText = initialBodyText,
+          initialChecklistJson = initialChecklistJson,
           onCreated = onOpenNote,
         )
       },
@@ -726,19 +1051,30 @@ private fun WorkspaceShellScreen(
   pendingDeleteNote?.let { note ->
     AlertDialog(
       onDismissRequest = { pendingDeleteNote = null },
-      title = { Text("Delete note?") },
+      title = { Text("Move to Recycle Bin?") },
       text = {
-        Text("\"${note.title}\" and its vector ink pages will be removed from this device.")
+        Text("\"${note.title}\" will stay in the Recycle Bin for 30 days before permanent deletion.")
       },
       confirmButton = {
         TextButton(
           onClick = {
-            viewModel.deleteNote(note.id)
+            val targetId = note.id
+            viewModel.moveNoteToTrash(targetId)
             pendingDeleteNote = null
+            scope.launch {
+              val res =
+                snackbarHostState.showSnackbar(
+                  message = "Moved to Recycle Bin",
+                  actionLabel = "Undo",
+                )
+              if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                viewModel.restoreNoteFromTrash(targetId)
+              }
+            }
           },
           modifier = Modifier.testTag("confirm_delete_note_button"),
         ) {
-          Text("Delete", color = MaterialTheme.colorScheme.error)
+          Text("Move to Bin", color = MaterialTheme.colorScheme.error)
         }
       },
       dismissButton = {
@@ -764,14 +1100,258 @@ private fun WorkspaceShellScreen(
       onSelectCategory = { viewModel.updateNoteCategory(activeMetaNote.id, it) },
       onSelectCoverColor = { viewModel.updateNoteCoverColor(activeMetaNote.id, it) },
       onTogglePin = { viewModel.toggleNotePin(activeMetaNote.id, it) },
+      onToggleLock = { locked ->
+        if (locked && !securitySettings.hasPin) {
+          scope.launch {
+            snackbarHostState.showSnackbar(context.getString(R.string.lock_pin_required))
+          }
+        } else {
+          viewModel.updateNoteLocked(activeMetaNote.id, locked)
+        }
+      },
       onAttachTag = { viewModel.attachTag(activeMetaNote.id, it) },
       onDetachTag = { viewModel.detachTag(activeMetaNote.id, it) },
       onAddLink = { targetId -> viewModel.addNoteLink(activeMetaNote.id, targetId) },
       onRemoveLink = { targetId -> viewModel.removeNoteLink(activeMetaNote.id, targetId) },
-      onNavigateToNote = onOpenNote,
+      onNavigateToNote = ::openNoteWithLockCheck,
       onDismiss = { metadataNoteId = null },
     )
   }
+
+  pendingUnlockNote?.let { lockedNote ->
+    VerifyPinDialog(
+      title = stringResource(R.string.lock_item_title),
+      pinLength = securitySettings.pinLength,
+      onVerify = viewModel::verifyAppLockPin,
+      onSuccess = {
+        pendingUnlockNote = null
+        onOpenNote(lockedNote.id)
+      },
+      onDismiss = { pendingUnlockNote = null },
+    )
+  }
+
+  if (showStickyOverlay) {
+    StickyNotesStandaloneScreen(
+      stickyNotes = uiState.stickyNotes,
+      initialEditStickyId = deepLinkStickyId,
+      onInitialEditConsumed = { deepLinkStickyId = null },
+      onCreateSticky = { color ->
+        viewModel.createStickyNote(title = "", content = "", color = color)
+      },
+      onSaveSticky = { sticky ->
+        viewModel.updateStickyNote(
+          id = sticky.id,
+          title = sticky.title,
+          content = sticky.content,
+          color = sticky.color,
+          checklistJson = sticky.checklistJson,
+          isPinned = sticky.isPinned,
+          isWidgetPinned = sticky.isWidgetPinned,
+        )
+      },
+      onChangeColor = { id, color -> viewModel.updateStickyColor(id, color) },
+      onTogglePin = { sticky -> viewModel.toggleStickyPin(sticky.id, !sticky.isPinned) },
+      onToggleWidgetPin = { sticky ->
+        viewModel.toggleStickyWidgetPin(sticky.id, !sticky.isWidgetPinned)
+      },
+      onMoveSticky = { from, to ->
+        val item = uiState.stickyNotes.getOrNull(from)
+        if (item != null) viewModel.moveSticky(item.id, to - from)
+      },
+      onSetReminder = { sticky, ts ->
+        viewModel.updateStickyReminder(sticky.id, ts)
+        if (ts != null) {
+          ReminderScheduler.scheduleReminder(
+            context = context,
+            targetId = sticky.id,
+            targetType = "sticky",
+            title = sticky.title.ifBlank { "Sticky Note" },
+            body = sticky.content.take(120),
+            triggerAtMs = ts,
+          )
+        } else {
+          ReminderScheduler.cancelReminder(context, sticky.id, "sticky")
+        }
+      },
+      onDeleteToTrash = { sticky ->
+        viewModel.moveStickyToTrash(sticky.id)
+      },
+      onBack = { showStickyOverlay = false },
+    )
+  }
+
+  if (showRecycleBin) {
+    RecycleBinScreen(
+      trashedNotes = uiState.trashedNotes,
+      trashedStickyNotes = uiState.trashedStickyNotes,
+      onRestoreNote = viewModel::restoreNoteFromTrash,
+      onDeleteNoteForever = viewModel::deleteNote,
+      onRestoreSticky = viewModel::restoreStickyFromTrash,
+      onDeleteStickyForever = viewModel::deleteStickyForever,
+      onEmptyTrash = viewModel::emptyAllTrash,
+      onBack = { showRecycleBin = false },
+    )
+  }
+
+  val availableUpdate = updateCheckResult as? UpdateCheckResult.UpdateAvailable
+  if (availableUpdate != null) {
+    UpdateAvailableDialog(
+      update = availableUpdate,
+      isDownloading = isDownloadingUpdate,
+      downloadProgress = updateDownloadProgress,
+      downloadError = updateDownloadError,
+      downloadedApkFile = downloadedApkFile,
+      onDownloadClick = {
+        viewModel.downloadUpdateApk(context, availableUpdate)
+      },
+      onInstallClick = { apkFile ->
+        if (context.packageManager.canRequestPackageInstalls()) {
+          runCatching {
+            context.startActivity(GitHubUpdateChecker.buildInstallIntent(context, apkFile))
+          }.onFailure {
+            scope.launch {
+              snackbarHostState.showSnackbar("Unable to launch the Android installer.")
+            }
+          }
+        } else {
+          scope.launch {
+            snackbarHostState.showSnackbar("Allow NoteAI to install updates, then tap Install Now again.")
+          }
+          runCatching {
+            context.startActivity(GitHubUpdateChecker.buildUnknownSourcesSettingsIntent(context))
+          }
+        }
+      },
+      onDismiss = viewModel::clearUpdateResult,
+    )
+  }
+
+  if (showAccountSheet) {
+    AccountSyncStatusDialog(
+      driveSyncStatus = driveSyncStatus,
+      onConnectOrSwitch = {
+        showAccountSheet = false
+        if (driveSyncStatus.isConnected) {
+          scope.launch {
+            viewModel.disconnectDrive()
+            runCatching { driveSignInLauncher.launch(viewModel.getDriveSignInIntent()) }
+          }
+        } else {
+          runCatching { driveSignInLauncher.launch(viewModel.getDriveSignInIntent()) }
+            .onFailure {
+              scope.launch {
+                snackbarHostState.showSnackbar("Google Play Services sign-in is unavailable on this device.")
+              }
+            }
+        }
+      },
+      onOpenSettings = {
+        showAccountSheet = false
+        currentTab = MainTab.SETTINGS
+      },
+      onDismiss = { showAccountSheet = false },
+    )
+  }
+}
+
+@Composable
+private fun AccountSyncStatusDialog(
+  driveSyncStatus: DriveSyncStatus,
+  onConnectOrSwitch: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val visuals = LocalNoteAiVisuals.current
+  val syncLabel =
+    remember(driveSyncStatus.lastSyncedTimestamp) {
+      if (driveSyncStatus.lastSyncedTimestamp <= 0L) null
+      else SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault()).format(Date(driveSyncStatus.lastSyncedTimestamp))
+    }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    shape = RoundedCornerShape(24.dp),
+    containerColor = if (visuals.isDark) Color(0xFF121A2E) else MaterialTheme.colorScheme.surface,
+    title = {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = if (driveSyncStatus.isConnected) visuals.syncedBg else MaterialTheme.colorScheme.primaryContainer,
+          modifier = Modifier.size(38.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (driveSyncStatus.isConnected) Icons.Outlined.CloudDone else Icons.Outlined.CloudQueue,
+              contentDescription = null,
+              tint = if (driveSyncStatus.isConnected) visuals.syncedFg else MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+        Text(
+          text = stringResource(R.string.account_sync_title),
+          style = MaterialTheme.typography.titleMedium,
+        )
+      }
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text =
+                if (driveSyncStatus.isConnected) driveSyncStatus.connectedEmail ?: "Google Account"
+                else stringResource(R.string.account_not_connected),
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text =
+                if (syncLabel != null) stringResource(R.string.account_last_synced, syncLabel)
+                else stringResource(R.string.account_never_synced),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Button(
+            onClick = onConnectOrSwitch,
+            modifier = Modifier.weight(1f).testTag("account_dialog_switch_button"),
+          ) {
+            Text(
+              text =
+                if (driveSyncStatus.isConnected) stringResource(R.string.account_switch)
+                else stringResource(R.string.account_connect),
+              maxLines = 1,
+            )
+          }
+          OutlinedButton(
+            onClick = onOpenSettings,
+            modifier = Modifier.weight(1f).testTag("account_dialog_settings_button"),
+          ) {
+            Text(stringResource(R.string.account_open_settings), maxLines = 1)
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) {
+        Text(stringResource(R.string.action_close))
+      }
+    },
+  )
 }
 
 private fun resolvePdfDisplayTitle(context: android.content.Context, uri: Uri): String {

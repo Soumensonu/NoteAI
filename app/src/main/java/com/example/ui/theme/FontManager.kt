@@ -44,21 +44,33 @@ val NotoBengaliFontFamily = FontFamily(
 )
 
 /**
- * Selectable typography packs bundled locally inside `res/font/` for fast offline rendering.
+ * Selectable global typography packs bundled locally inside `res/font/`.
+ * Every pack overrides ALL 15 Material 3 Typography roles so fonts apply uniformly
+ * across Home, Notebooks, Sticky Notes, AI Chat, Settings, Dialogs, Bottom Bar, Chips, and Buttons.
  */
 enum class FontPack(
   val displayName: String,
   val subtitle: String,
   val sampleText: String,
 ) {
-  MODERN_SANS(
-    displayName = "Modern Sans",
-    subtitle = "Inter • crisp & balanced",
+  SYSTEM_DEFAULT(
+    displayName = "Default System",
+    subtitle = "Clean OS font • English, বাংলা & हिन्दी",
+    sampleText = "NoteAI • নোট • नोट्स",
+  ),
+  PLUS_JAKARTA(
+    displayName = "Rounded / Plus Jakarta",
+    subtitle = "Plus Jakarta Sans • warm modern feel",
     sampleText = "Clarity for every idea & note.",
   ),
+  MODERN_SANS(
+    displayName = "Modern Sans (Inter)",
+    subtitle = "Inter • crisp & balanced",
+    sampleText = "Write cleanly, think freely.",
+  ),
   EDITORIAL_SERIF(
-    displayName = "Classic Editorial Serif",
-    subtitle = "Playfair Display • timeless",
+    displayName = "Serif / Editorial",
+    subtitle = "Playfair Display • timeless editorial",
     sampleText = "Refined notes for deep thinking.",
   ),
   HANDWRITING(
@@ -68,24 +80,26 @@ enum class FontPack(
   ),
   CLEAN_MONO(
     displayName = "Clean Monospace",
-    subtitle = "JetBrains Mono • technical",
+    subtitle = "JetBrains Mono • technical precision",
     sampleText = "const focus = \"deep_work\";",
   ),
   INDIC_FRIENDLY(
-    displayName = "Indic Script Friendly",
-    subtitle = "Noto Sans • Devanagari & Bengali",
-    sampleText = "नोट्स • নোটবুক • NoteAI",
+    displayName = "Indic Script (Noto)",
+    subtitle = "Noto Sans • crisp বাংলা & हिन्दी",
+    sampleText = "নোটবুক • नोट्स • NoteAI",
   );
 
   companion object {
     fun fromNameOrDefault(name: String?): FontPack =
-      entries.firstOrNull { it.name == name } ?: MODERN_SANS
+      entries.firstOrNull { it.name == name } ?: PLUS_JAKARTA
   }
 }
 
 object FontManager {
   fun previewHeadingFamily(pack: FontPack): FontFamily =
     when (pack) {
+      FontPack.SYSTEM_DEFAULT -> FontFamily.Default
+      FontPack.PLUS_JAKARTA -> PlusJakartaSansFontFamily
       FontPack.MODERN_SANS -> InterFontFamily
       FontPack.EDITORIAL_SERIF -> PlayfairDisplayFontFamily
       FontPack.HANDWRITING -> CaveatFontFamily
@@ -93,30 +107,54 @@ object FontManager {
       FontPack.INDIC_FRIENDLY -> NotoDevanagariFontFamily
     }
 
-  fun typographyFor(pack: FontPack): Typography {
+  fun typographyFor(pack: FontPack, languageCode: String = "en"): Typography {
+    // Respect bundled Bengali/Devanagari glyph clarity when Indic pack is chosen
+    val indicFamily =
+      if (languageCode.startsWith("bn", ignoreCase = true)) NotoBengaliFontFamily
+      else NotoDevanagariFontFamily
+
     val displayFamily =
       when (pack) {
+        FontPack.SYSTEM_DEFAULT -> FontFamily.Default
+        FontPack.PLUS_JAKARTA -> PlusJakartaSansFontFamily
         FontPack.MODERN_SANS -> InterFontFamily
         FontPack.EDITORIAL_SERIF -> PlayfairDisplayFontFamily
         FontPack.HANDWRITING -> CaveatFontFamily
         FontPack.CLEAN_MONO -> JetBrainsMonoFontFamily
-        FontPack.INDIC_FRIENDLY -> NotoDevanagariFontFamily
+        FontPack.INDIC_FRIENDLY -> indicFamily
       }
     val bodyFamily =
       when (pack) {
+        FontPack.SYSTEM_DEFAULT -> FontFamily.Default
+        FontPack.PLUS_JAKARTA -> PlusJakartaSansFontFamily
         FontPack.MODERN_SANS -> InterFontFamily
         FontPack.EDITORIAL_SERIF -> PlusJakartaSansFontFamily
-        FontPack.HANDWRITING -> InterFontFamily
+        FontPack.HANDWRITING -> PlusJakartaSansFontFamily
         FontPack.CLEAN_MONO -> JetBrainsMonoFontFamily
-        FontPack.INDIC_FRIENDLY -> NotoDevanagariFontFamily
+        FontPack.INDIC_FRIENDLY -> indicFamily
       }
-    val labelMonoFamily =
-      if (pack == FontPack.INDIC_FRIENDLY) NotoDevanagariFontFamily else JetBrainsMonoFontFamily
 
-    // Slightly boost display scale for Caveat so handwritten headings feel well-proportioned
+    // Keep mono strictly for CLEAN_MONO so all chips/badges/bottom bar reflect chosen global font!
+    val labelFamily = if (pack == FontPack.CLEAN_MONO) JetBrainsMonoFontFamily else bodyFamily
     val headingBoost = if (pack == FontPack.HANDWRITING) 4f else 0f
 
     return Typography(
+      displayLarge =
+        TextStyle(
+          fontFamily = displayFamily,
+          fontWeight = FontWeight.Bold,
+          fontSize = (46f + headingBoost).sp,
+          lineHeight = (52f + headingBoost).sp,
+          letterSpacing = (-0.5).sp,
+        ),
+      displayMedium =
+        TextStyle(
+          fontFamily = displayFamily,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = (38f + headingBoost).sp,
+          lineHeight = (44f + headingBoost).sp,
+          letterSpacing = (-0.4).sp,
+        ),
       displaySmall =
         TextStyle(
           fontFamily = displayFamily,
@@ -124,6 +162,14 @@ object FontManager {
           fontSize = (31f + headingBoost).sp,
           lineHeight = (37f + headingBoost).sp,
           letterSpacing = (-0.4).sp,
+        ),
+      headlineLarge =
+        TextStyle(
+          fontFamily = displayFamily,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = (28f + headingBoost).sp,
+          lineHeight = (34f + headingBoost).sp,
+          letterSpacing = (-0.3).sp,
         ),
       headlineMedium =
         TextStyle(
@@ -142,10 +188,10 @@ object FontManager {
         ),
       titleLarge =
         TextStyle(
-          fontFamily = if (pack == FontPack.EDITORIAL_SERIF) PlayfairDisplayFontFamily else bodyFamily,
+          fontFamily = if (pack == FontPack.EDITORIAL_SERIF || pack == FontPack.HANDWRITING) displayFamily else bodyFamily,
           fontWeight = FontWeight.SemiBold,
-          fontSize = 19.sp,
-          lineHeight = 25.sp,
+          fontSize = (19f + if (pack == FontPack.HANDWRITING) 2f else 0f).sp,
+          lineHeight = (25f + if (pack == FontPack.HANDWRITING) 2f else 0f).sp,
         ),
       titleMedium =
         TextStyle(
@@ -184,14 +230,14 @@ object FontManager {
         ),
       labelLarge =
         TextStyle(
-          fontFamily = bodyFamily,
+          fontFamily = labelFamily,
           fontWeight = FontWeight.SemiBold,
           fontSize = 14.sp,
           lineHeight = 20.sp,
         ),
       labelMedium =
         TextStyle(
-          fontFamily = bodyFamily,
+          fontFamily = labelFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 12.sp,
           lineHeight = 16.sp,
@@ -199,11 +245,11 @@ object FontManager {
         ),
       labelSmall =
         TextStyle(
-          fontFamily = labelMonoFamily,
+          fontFamily = labelFamily,
           fontWeight = FontWeight.Medium,
           fontSize = 10.5.sp,
           lineHeight = 14.sp,
-          letterSpacing = 0.25.sp,
+          letterSpacing = 0.2.sp,
         ),
     )
   }

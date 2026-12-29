@@ -85,6 +85,7 @@ import com.example.data.local.AiConfigSnapshot
 import com.example.data.local.AiResponseLanguage
 import com.example.data.local.SecuritySettingsSnapshot
 import com.example.data.model.AppLanguage
+import com.example.data.model.AppTextScale
 import com.example.data.model.AppThemeMode
 import com.example.data.model.CategoryItem
 import com.example.data.model.PaperTemplate
@@ -175,10 +176,12 @@ internal fun AppearanceSubScreen(
   themeMode: AppThemeMode,
   themePreset: NotebookThemePreset,
   fontPack: FontPack,
+  uiTextScale: AppTextScale,
   defaultPaperTemplate: PaperTemplate,
   onThemeModeChange: (AppThemeMode) -> Unit,
   onThemePresetChange: (NotebookThemePreset) -> Unit,
   onFontPackChange: (FontPack) -> Unit,
+  onUiTextScaleChange: (AppTextScale) -> Unit,
   onDefaultTemplateChange: (PaperTemplate) -> Unit,
   onBack: () -> Unit,
 ) {
@@ -394,6 +397,26 @@ internal fun AppearanceSubScreen(
                 }
               }
             }
+          }
+        }
+      }
+    }
+
+    item(key = "text_scale") {
+      SettingsGlassCard(title = stringResource(R.string.settings_text_scale_title)) {
+        Text(
+          text = stringResource(R.string.settings_text_scale_subtitle),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          AppTextScale.entries.forEach { scale ->
+            FilterChip(
+              selected = uiTextScale == scale,
+              onClick = { onUiTextScaleChange(scale) },
+              label = { Text(scale.displayName) },
+              modifier = Modifier.testTag("text_scale_${scale.name.lowercase()}"),
+            )
           }
         }
       }
@@ -749,9 +772,14 @@ internal fun BackupAndSyncSubScreen(
   onExportBackupClick: () -> Unit,
   onRestoreBackupClick: () -> Unit,
   onClearBackupStatus: () -> Unit,
+  onDriveConnectClick: () -> Unit,
   onDriveSyncNow: () -> Unit,
+  onDriveRestoreClick: () -> Unit,
+  onDriveDisconnectClick: () -> Unit,
+  onClearDriveMessage: () -> Unit,
   onBack: () -> Unit,
 ) {
+  val visuals = LocalNoteAiVisuals.current
   val lastBackupLabel =
     remember(securitySettings.lastBackupTimestamp) {
       if (securitySettings.lastBackupTimestamp <= 0L) "No local backup yet"
@@ -762,6 +790,7 @@ internal fun BackupAndSyncSubScreen(
       if (driveSyncStatus.lastSyncedTimestamp <= 0L) "Not synced yet"
       else "Last synced: ${formatTimestamp(driveSyncStatus.lastSyncedTimestamp)}"
     }
+  val isDriveBusy = driveSyncStatus.isSyncing || driveSyncStatus.isRestoring
 
   SettingsSubPageScaffold(
     title = stringResource(R.string.settings_backup_title),
@@ -770,63 +799,138 @@ internal fun BackupAndSyncSubScreen(
     item(key = "drive_sync") {
       SettingsGlassCard(title = "Google Drive Cloud Sync") {
         Row(
+          modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+            color =
+              if (driveSyncStatus.isConnected) visuals.syncedBg
+              else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
           ) {
             Icon(
               imageVector = Icons.Outlined.CloudSync,
               contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
+              tint = if (driveSyncStatus.isConnected) visuals.syncedFg else MaterialTheme.colorScheme.primary,
               modifier = Modifier.padding(10.dp).size(22.dp),
             )
           }
-          Column(modifier = Modifier.weight(1f)) {
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-              text = if (driveSyncStatus.isConfigured) "Connected" else "Ready to Connect",
+              text =
+                if (driveSyncStatus.isConnected) {
+                  driveSyncStatus.connectedEmail ?: "Connected"
+                } else {
+                  "Not connected"
+                },
               style = MaterialTheme.typography.titleSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = lastSyncedLabel,
+              text =
+                if (driveSyncStatus.isConnected) lastSyncedLabel
+                else "Sign in with Gmail to back up notes privately",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         }
+
         Text(
-          text = "Uses your private Google Drive app folder so notes stay synced across devices. Your API key and App Lock PIN are never uploaded.",
+          text = "Backs up all notes, ink strokes, folders, tags, tapes, PDFs, audio clips, and AI chats into your private Google Drive app folder. Your Gemini API key and App Lock PIN are never uploaded.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(
-          onClick = onDriveSyncNow,
-          enabled = !driveSyncStatus.isSyncing,
-          modifier = Modifier.testTag("settings_drive_sync_now"),
-        ) {
-          if (driveSyncStatus.isSyncing) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(16.dp).padding(end = 6.dp),
-              strokeWidth = 2.dp,
-              color = MaterialTheme.colorScheme.onPrimary,
+
+        if (!driveSyncStatus.isConnected) {
+          Button(
+            onClick = onDriveConnectClick,
+            enabled = !isDriveBusy,
+            modifier = Modifier.testTag("settings_drive_connect_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.CloudSync,
+              contentDescription = null,
+              modifier = Modifier.padding(end = 6.dp).size(18.dp),
             )
+            Text("Connect Google Drive")
           }
-          Text(stringResource(R.string.action_sync_now))
+        } else {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Button(
+              onClick = onDriveSyncNow,
+              enabled = !isDriveBusy,
+              modifier = Modifier.testTag("settings_drive_sync_now"),
+            ) {
+              if (driveSyncStatus.isSyncing) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(16.dp).padding(end = 6.dp),
+                  strokeWidth = 2.dp,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                )
+              }
+              Text(if (driveSyncStatus.isSyncing) "Syncing…" else stringResource(R.string.action_sync_now))
+            }
+
+            OutlinedButton(
+              onClick = onDriveRestoreClick,
+              enabled = !isDriveBusy,
+              modifier = Modifier.testTag("settings_drive_restore_button"),
+            ) {
+              if (driveSyncStatus.isRestoring) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(16.dp).padding(end = 6.dp),
+                  strokeWidth = 2.dp,
+                )
+              } else {
+                Icon(
+                  imageVector = Icons.Outlined.Restore,
+                  contentDescription = null,
+                  modifier = Modifier.padding(end = 6.dp).size(18.dp),
+                )
+              }
+              Text(if (driveSyncStatus.isRestoring) "Loading…" else "Restore from Drive")
+            }
+
+            TextButton(
+              onClick = onDriveDisconnectClick,
+              enabled = !isDriveBusy,
+              modifier = Modifier.testTag("settings_drive_disconnect_button"),
+            ) {
+              Text("Disconnect", color = MaterialTheme.colorScheme.error)
+            }
+          }
         }
+
         driveSyncStatus.lastMessage?.let { msg ->
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color =
+              if (driveSyncStatus.isError) MaterialTheme.colorScheme.errorContainer
+              else MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Text(
-              text = msg,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(12.dp),
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = msg,
+                style = MaterialTheme.typography.bodySmall,
+                color =
+                  if (driveSyncStatus.isError) MaterialTheme.colorScheme.onErrorContainer
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+              )
+              IconButton(onClick = onClearDriveMessage) {
+                Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+              }
+            }
           }
         }
       }
@@ -1107,13 +1211,13 @@ internal fun AboutSubScreen(
   tagCount: Int,
   linkCount: Int,
   isCheckingUpdate: Boolean,
+  autoCheckUpdates: Boolean,
   updateResult: UpdateCheckResult?,
+  onToggleAutoCheckUpdates: (Boolean) -> Unit,
   onCheckForUpdates: () -> Unit,
   onClearUpdateResult: () -> Unit,
   onBack: () -> Unit,
 ) {
-  val context = LocalContext.current
-
   SettingsSubPageScaffold(
     title = stringResource(R.string.settings_about_title),
     onBack = onBack,
@@ -1137,11 +1241,35 @@ internal fun AboutSubScreen(
           modifier = Modifier.testTag("settings_check_updates_button"),
         ) {
           if (isCheckingUpdate) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp).padding(end = 6.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp).padding(end = 6.dp),
+              strokeWidth = 2.dp,
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
           } else {
             Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(18.dp))
           }
-          Text("Check for Updates")
+          Text(if (isCheckingUpdate) "Checking…" else "Check for Updates")
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Check on startup", style = MaterialTheme.typography.titleSmall)
+            Text(
+              text = "Automatically look for new releases when NoteAI opens.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = autoCheckUpdates,
+            onCheckedChange = onToggleAutoCheckUpdates,
+            modifier = Modifier.testTag("settings_auto_check_updates_switch"),
+          )
         }
       }
     }
@@ -1168,41 +1296,13 @@ internal fun AboutSubScreen(
 
   updateResult?.let { result ->
     when (result) {
-      is UpdateCheckResult.UpdateAvailable -> {
-        AlertDialog(
-          onDismissRequest = onClearUpdateResult,
-          shape = RoundedCornerShape(24.dp),
-          title = { Text("Update Available (v${result.latestVersion})") },
-          text = { Text(result.releaseNotes) },
-          confirmButton = {
-            Button(
-              onClick = {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(result.releaseUrl))
-                runCatching { context.startActivity(intent) }
-                onClearUpdateResult()
-              }
-            ) { Text("View Release") }
-          },
-          dismissButton = {
-            TextButton(onClick = onClearUpdateResult) { Text(stringResource(R.string.action_cancel)) }
-          },
-        )
-      }
+      is UpdateCheckResult.UpdateAvailable -> Unit // Shown globally by UpdateAvailableDialog
       is UpdateCheckResult.UpToDate -> {
         AlertDialog(
           onDismissRequest = onClearUpdateResult,
           shape = RoundedCornerShape(24.dp),
           title = { Text("You're up to date") },
           text = { Text("NoteAI v${result.currentVersion} is the latest version available.") },
-          confirmButton = { TextButton(onClick = onClearUpdateResult) { Text("OK") } },
-        )
-      }
-      is UpdateCheckResult.NotConfigured -> {
-        AlertDialog(
-          onDismissRequest = onClearUpdateResult,
-          shape = RoundedCornerShape(24.dp),
-          title = { Text("App Version v${result.currentVersion}") },
-          text = { Text(result.message) },
           confirmButton = { TextButton(onClick = onClearUpdateResult) { Text("OK") } },
         )
       }

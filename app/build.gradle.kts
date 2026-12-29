@@ -134,6 +134,9 @@ dependencies {
   implementation(libs.androidx.appcompat)
   implementation(libs.androidx.core.splashscreen)
 
+  // Google Sign-In & OAuth token retrieval for private Google Drive appDataFolder sync
+  implementation(libs.play.services.auth)
+
   // Ready to uncomment in Group 2/3 (Cloud Sync & Firebase AI Logic):
   // implementation(platform(libs.firebase.bom))
   // implementation(libs.firebase.ai)

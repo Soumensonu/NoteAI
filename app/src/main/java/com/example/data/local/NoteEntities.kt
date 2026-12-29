@@ -33,6 +33,7 @@ data class CategoryEntity(
   val icon: String = "folder",
   @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
   @ColumnInfo(name = "pin_order") val pinOrder: Int = 0,
+  @ColumnInfo(name = "is_locked") val isLocked: Boolean = false,
   @ColumnInfo(name = "created_at") val createdAt: Long,
 )
 
@@ -64,8 +65,15 @@ data class NoteEntity(
   @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
   @ColumnInfo(name = "pin_order") val pinOrder: Int = 0,
   @ColumnInfo(name = "ocr_text") val ocrText: String = "",
+  @ColumnInfo(name = "body_text") val bodyText: String = "",
+  @ColumnInfo(name = "checklist_json") val checklistJson: String = "[]",
   @ColumnInfo(name = "audio_path") val audioPath: String? = null,
   @ColumnInfo(name = "pdf_uri_path") val pdfUriPath: String? = null,
+  @ColumnInfo(name = "image_paths_json") val imagePathsJson: String = "[]",
+  @ColumnInfo(name = "is_trashed") val isTrashed: Boolean = false,
+  @ColumnInfo(name = "trashed_at") val trashedAt: Long? = null,
+  @ColumnInfo(name = "reminder_at") val reminderAt: Long? = null,
+  @ColumnInfo(name = "is_locked") val isLocked: Boolean = false,
   @ColumnInfo(name = "sync_status") val syncStatus: String,
   @ColumnInfo(name = "created_at") val createdAt: Long,
   @ColumnInfo(name = "updated_at") val updatedAt: Long,
@@ -294,3 +302,27 @@ data class NoteAudioEntity(
   val transcript: String = "",
   @ColumnInfo(name = "created_at") val createdAt: Long,
 )
+
+/**
+ * Colorful Sticky Notes Board entity (schema v5) with widget pinning, checklist support,
+ * soft-delete Recycle Bin fields, and optional alarm reminders.
+ */
+@Entity(
+  tableName = "sticky_notes",
+)
+data class StickyNoteEntity(
+  @PrimaryKey val id: String,
+  val title: String = "",
+  val content: String = "",
+  @ColumnInfo(name = "checklist_json") val checklistJson: String = "[]",
+  @ColumnInfo(name = "color_key") val colorKey: String = "YELLOW",
+  @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
+  @ColumnInfo(name = "sort_order") val sortOrder: Int = 0,
+  @ColumnInfo(name = "reminder_at") val reminderAt: Long? = null,
+  @ColumnInfo(name = "is_trashed") val isTrashed: Boolean = false,
+  @ColumnInfo(name = "trashed_at") val trashedAt: Long? = null,
+  @ColumnInfo(name = "is_widget_pinned") val isWidgetPinned: Boolean = false,
+  @ColumnInfo(name = "created_at") val createdAt: Long,
+  @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+

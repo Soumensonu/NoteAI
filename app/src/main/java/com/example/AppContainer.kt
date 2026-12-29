@@ -59,6 +59,7 @@ class AppContainer(context: Context) {
       aiChatDao = database.aiChatDao(),
       noteTapeDao = database.noteTapeDao(),
       noteAudioDao = database.noteAudioDao(),
+      stickyNoteDao = database.stickyNoteDao(),
       remoteSync = remoteSyncDataSource,
     )
   }

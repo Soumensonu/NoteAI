@@ -44,8 +44,10 @@ import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tag
@@ -53,7 +55,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -76,11 +78,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,6 +91,7 @@ import com.example.data.model.CategoryTreeNode
 import com.example.data.model.NoteItem
 import com.example.data.model.PinnedEntry
 import com.example.data.model.SearchFilter
+import com.example.data.sync.DriveSyncStatus
 import com.example.ui.components.CategoryBadgeIcon
 import com.example.ui.components.GlassSurfaceCard
 import com.example.ui.components.SparkleBrandBadge
@@ -100,6 +102,7 @@ import com.example.ui.theme.LocalNoteAiVisuals
 @Composable
 fun HomeDashboardScreen(
   uiState: WorkspaceUiState,
+  driveSyncStatus: DriveSyncStatus,
   expandedCategoryIds: Set<Long>,
   onSearchQueryChange: (String) -> Unit,
   onSearchFilterChange: (SearchFilter) -> Unit,
@@ -116,7 +119,13 @@ fun HomeDashboardScreen(
   onRequestDeleteCategory: (CategoryItem) -> Unit,
   onToggleCategoryPin: (CategoryItem) -> Unit,
   onReorderPinned: (PinnedEntry, Int) -> Unit,
-  onRequestCreateFirst: () -> Unit,
+  onQuickInkSketch: () -> Unit,
+  onQuickAiNote: () -> Unit,
+  onQuickNewCategory: () -> Unit,
+  onQuickTextNote: () -> Unit,
+  onOpenStickyNotes: () -> Unit = {},
+  onOpenRecycleBin: () -> Unit = {},
+  onCloudSyncClick: () -> Unit,
   onProfileClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -141,10 +150,10 @@ fun HomeDashboardScreen(
   ) {
     LazyColumn(
       modifier = Modifier.fillMaxSize().widthIn(max = 840.dp),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 108.dp),
+      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // 1. Luxury Editorial Header with glowing sparkle badge
+      // 1. Modern Header: Brand + glowing sparkle badge (left), Cloud Sync + Account glass circles (right)
       item(key = "home_header") {
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -170,58 +179,104 @@ fun HomeDashboardScreen(
             )
           }
 
-          GlassSurfaceCard(
-            modifier = Modifier.testTag("home_profile_sync_button"),
-            shape = CircleShape,
-            elevation = 4.dp,
-            onClick = onProfileClick,
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Box(
-              modifier = Modifier.size(48.dp),
-              contentAlignment = Alignment.Center,
+            // Circular Cloud Sync button
+            GlassSurfaceCard(
+              modifier = Modifier.testTag("home_cloud_sync_button"),
+              shape = CircleShape,
+              elevation = 4.dp,
+              onClick = onCloudSyncClick,
             ) {
-              Icon(
-                imageVector =
-                  if (uiState.isCloudSyncEnabled) Icons.Outlined.CloudDone
-                  else Icons.Outlined.CloudQueue,
-                contentDescription = "Sync status",
-                tint =
-                  if (uiState.isCloudSyncEnabled) visuals.syncedFg
-                  else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(21.dp),
-              )
+              Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                when {
+                  driveSyncStatus.isSyncing || driveSyncStatus.isRestoring -> {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(19.dp),
+                      strokeWidth = 2.dp,
+                      color = Color(0xFF22D3EE),
+                    )
+                  }
+                  driveSyncStatus.isConnected -> {
+                    Icon(
+                      imageVector = Icons.Outlined.CloudDone,
+                      contentDescription = "Google Drive synced",
+                      tint = visuals.syncedFg,
+                      modifier = Modifier.size(21.dp),
+                    )
+                  }
+                  else -> {
+                    Icon(
+                      imageVector = Icons.Outlined.CloudQueue,
+                      contentDescription = "Connect Google Drive",
+                      tint = if (visuals.isDark) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(21.dp),
+                    )
+                  }
+                }
+              }
+            }
+
+            // Circular Profile / Account button
+            GlassSurfaceCard(
+              modifier = Modifier.testTag("home_profile_account_button"),
+              shape = CircleShape,
+              elevation = 4.dp,
+              onClick = onProfileClick,
+            ) {
+              Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.PersonOutline,
+                  contentDescription = "Account and settings",
+                  tint = if (visuals.isDark) Color(0xFFC4B5FD) else MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
             }
           }
         }
       }
 
-      // 2. Elevated Glass Pill Search Bar + Glowing Filter Chips
+      // 2. Dark Glass Search Bar + Separate Rounded Square Filter Button + Glowing Filter Chips
       item(key = "home_search") {
-        Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-          GlassSurfaceCard(
-            shape = RoundedCornerShape(28.dp),
-            elevated = true,
-            elevation = 5.dp,
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            OutlinedTextField(
-              value = uiState.searchQuery,
-              onValueChange = onSearchQueryChange,
-              placeholder = {
-                Text(
-                  text = stringResource(R.string.home_search_hint),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              },
-              leadingIcon = {
-                Icon(
-                  imageVector = Icons.Outlined.Search,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                )
-              },
-              trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            GlassSurfaceCard(
+              modifier = Modifier.weight(1f),
+              shape = RoundedCornerShape(18.dp),
+              elevated = true,
+              elevation = 5.dp,
+            ) {
+              OutlinedTextField(
+                value = uiState.searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = {
+                  Text(
+                    text = stringResource(R.string.home_search_hint),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = if (visuals.isDark) Color(0xFF38BDF8) else MaterialTheme.colorScheme.primary,
+                  )
+                },
+                trailingIcon = {
                   if (uiState.searchQuery.isNotEmpty()) {
                     IconButton(
                       onClick = {
@@ -236,45 +291,84 @@ fun HomeDashboardScreen(
                       )
                     }
                   }
-                  Box {
-                    IconButton(onClick = { showFilterMenu = true }) {
-                      Icon(
-                        imageVector = Icons.Outlined.Tune,
-                        contentDescription = "Filter results",
-                        tint =
-                          if (uiState.searchFilter != SearchFilter.ALL) MaterialTheme.colorScheme.primary
-                          else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                      )
-                    }
-                    DropdownMenu(
-                      expanded = showFilterMenu,
-                      onDismissRequest = { showFilterMenu = false },
-                    ) {
-                      SearchFilter.entries.forEach { filter ->
-                        DropdownMenuItem(
-                          text = { Text(localizedFilterLabel(filter)) },
-                          onClick = {
-                            onSearchFilterChange(filter)
-                            showFilterMenu = false
-                          },
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors =
+                  OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedBorderColor =
+                      if (visuals.isDark) Color(0xFF38BDF8).copy(alpha = 0.55f)
+                      else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                  ),
+                modifier = Modifier.fillMaxWidth().testTag("home_search_input"),
+              )
+            }
+
+            // Separate rounded square Filter button
+            Box {
+              val isFiltered = uiState.searchFilter != SearchFilter.ALL
+              Surface(
+                modifier =
+                  Modifier
+                    .size(54.dp)
+                    .then(
+                      if (isFiltered) {
+                        Modifier.shadow(
+                          elevation = 10.dp,
+                          shape = RoundedCornerShape(16.dp),
+                          ambientColor = Color(0xFF22D3EE).copy(alpha = 0.45f),
+                          spotColor = Color(0xFF8B5CF6).copy(alpha = 0.45f),
                         )
-                      }
-                    }
-                  }
+                      } else Modifier
+                    )
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { showFilterMenu = true }
+                    .testTag("home_filter_square_button"),
+                shape = RoundedCornerShape(16.dp),
+                color =
+                  if (isFiltered && visuals.isDark) Color(0xFF1A2847)
+                  else visuals.glassSurfaceElevated,
+                border =
+                  BorderStroke(
+                    width = 1.dp,
+                    brush =
+                      if (isFiltered) {
+                        Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFF8B5CF6)))
+                      } else {
+                        Brush.verticalGradient(listOf(visuals.glassBorderTop, visuals.glassBorderBottom))
+                      },
+                  ),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = "Filter results",
+                    tint =
+                      if (isFiltered) Color(0xFF22D3EE)
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp),
+                  )
                 }
-              },
-              singleLine = true,
-              shape = RoundedCornerShape(28.dp),
-              colors =
-                OutlinedTextFieldDefaults.colors(
-                  focusedContainerColor = Color.Transparent,
-                  unfocusedContainerColor = Color.Transparent,
-                  unfocusedBorderColor = Color.Transparent,
-                  focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                ),
-              modifier = Modifier.fillMaxWidth().testTag("home_search_input"),
-            )
+              }
+
+              DropdownMenu(
+                expanded = showFilterMenu,
+                onDismissRequest = { showFilterMenu = false },
+              ) {
+                SearchFilter.entries.forEach { filter ->
+                  DropdownMenuItem(
+                    text = { Text(localizedFilterLabel(filter)) },
+                    onClick = {
+                      onSearchFilterChange(filter)
+                      showFilterMenu = false
+                    },
+                  )
+                }
+              }
+            }
           }
 
           Row(
@@ -291,6 +385,26 @@ fun HomeDashboardScreen(
                   onSearchFilterChange(filter)
                 },
                 testTag = "filter_chip_${filter.name.lowercase()}",
+              )
+            }
+            GlowingFilterPill(
+              label = "${stringResource(R.string.sticky_board_title)} (${uiState.stickyNotes.size})",
+              selected = false,
+              onClick = {
+                focusManager.clearFocus()
+                onOpenStickyNotes()
+              },
+              testTag = "home_quick_sticky_notes",
+            )
+            if (uiState.trashCount > 0) {
+              GlowingFilterPill(
+                label = "${stringResource(R.string.trash_title)} (${uiState.trashCount})",
+                selected = false,
+                onClick = {
+                  focusManager.clearFocus()
+                  onOpenRecycleBin()
+                },
+                testTag = "home_quick_recycle_bin",
               )
             }
           }
@@ -362,7 +476,12 @@ fun HomeDashboardScreen(
         }
       } else if (uiState.isLoaded && uiState.categories.isEmpty() && uiState.notes.isEmpty()) {
         item(key = "empty_home") {
-          EmptyDeskCard(onCreateClick = onRequestCreateFirst)
+          EmptyIdeaCard(
+            onInkSketchClick = onQuickInkSketch,
+            onAiNoteClick = onQuickAiNote,
+            onNewCategoryClick = onQuickNewCategory,
+            onQuickNoteClick = onQuickTextNote,
+          )
         }
       } else {
         // 3. Pinned Horizontal Mini-Notebooks with colored left spine bars
@@ -503,16 +622,19 @@ private fun GlowingFilterPill(
 ) {
   val visuals = LocalNoteAiVisuals.current
   val shape = RoundedCornerShape(50)
+  val cyanBlue = Color(0xFF0EA5E9)
+  val violet = Color(0xFF7C3AED)
+
   Surface(
     modifier =
       Modifier
         .then(
           if (selected) {
             Modifier.shadow(
-              elevation = 8.dp,
+              elevation = 10.dp,
               shape = shape,
-              ambientColor = visuals.activeChipGlow,
-              spotColor = visuals.activeChipGlow,
+              ambientColor = cyanBlue.copy(alpha = 0.55f),
+              spotColor = violet.copy(alpha = 0.55f),
             )
           } else {
             Modifier
@@ -522,26 +644,47 @@ private fun GlowingFilterPill(
         .clickable(onClick = onClick)
         .testTag(testTag),
     shape = shape,
-    color =
-      if (selected) MaterialTheme.colorScheme.primary
-      else visuals.glassSurface,
+    color = Color.Transparent,
     border =
       BorderStroke(
         width = 1.dp,
-        color =
-          if (selected) Color.White.copy(alpha = 0.28f)
-          else visuals.glassBorderTop.copy(alpha = if (visuals.isDark) 0.14f else 0.7f),
+        brush =
+          if (selected) {
+            Brush.horizontalGradient(listOf(Color(0xFF38BDF8), Color(0xFFA78BFA)))
+          } else {
+            Brush.horizontalGradient(
+              listOf(
+                visuals.glassBorderTop.copy(alpha = if (visuals.isDark) 0.22f else 0.7f),
+                visuals.glassBorderBottom.copy(alpha = if (visuals.isDark) 0.14f else 0.5f),
+              )
+            )
+          },
       ),
   ) {
     Box(
-      modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+      modifier =
+        Modifier
+          .then(
+            if (selected) {
+              Modifier.background(
+                Brush.horizontalGradient(listOf(cyanBlue, Color(0xFF4F46E5), violet))
+              )
+            } else {
+              Modifier.background(
+                if (visuals.isDark) Color(0xFF131C30).copy(alpha = 0.80f)
+                else visuals.glassSurface
+              )
+            }
+          )
+          .padding(horizontal = 16.dp, vertical = 10.dp),
       contentAlignment = Alignment.Center,
     ) {
       Text(
         text = label,
         style = MaterialTheme.typography.labelMedium,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         color =
-          if (selected) MaterialTheme.colorScheme.onPrimary
+          if (selected) Color.White
           else MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
@@ -1059,6 +1202,14 @@ fun CompactNoteRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
+          if (note.isLocked) {
+            Icon(
+              imageVector = Icons.Outlined.Lock,
+              contentDescription = stringResource(R.string.action_lock),
+              tint = Color(0xFFFFD166),
+              modifier = Modifier.size(13.dp),
+            )
+          }
           if (note.isPinned) {
             Icon(
               imageVector = Icons.Rounded.PushPin,
@@ -1143,80 +1294,6 @@ fun CompactNoteRow(
             },
           )
         }
-      }
-    }
-  }
-}
-
-/**
- * Theme-adaptive frosted empty state blending seamlessly into both Dark and Light modes.
- */
-@Composable
-private fun EmptyDeskCard(onCreateClick: () -> Unit) {
-  val visuals = LocalNoteAiVisuals.current
-
-  GlassSurfaceCard(
-    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-    shape = RoundedCornerShape(26.dp),
-    elevated = true,
-    elevation = 6.dp,
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 28.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Box(
-        modifier =
-          Modifier
-            .size(116.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-              Brush.radialGradient(
-                colors =
-                  listOf(
-                    visuals.accentGold.copy(alpha = if (visuals.isDark) 0.25f else 0.18f),
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-                  )
-              )
-            ),
-        contentAlignment = Alignment.Center,
-      ) {
-        Image(
-          painter = painterResource(R.drawable.ic_noteai_launcher_src_1798533057124),
-          contentDescription = stringResource(R.string.app_name),
-          contentScale = ContentScale.Crop,
-          modifier =
-            Modifier
-              .size(82.dp)
-              .shadow(10.dp, RoundedCornerShape(22.dp))
-              .clip(RoundedCornerShape(22.dp)),
-        )
-      }
-
-      Spacer(modifier = Modifier.height(20.dp))
-      Text(
-        text = stringResource(R.string.home_empty_title),
-        style = MaterialTheme.typography.headlineMedium,
-        color = MaterialTheme.colorScheme.onSurface,
-        textAlign = TextAlign.Center,
-      )
-      Spacer(modifier = Modifier.height(8.dp))
-      Text(
-        text = stringResource(R.string.home_empty_body),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.widthIn(max = 320.dp),
-      )
-      Spacer(modifier = Modifier.height(20.dp))
-      Button(
-        onClick = onCreateClick,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.height(50.dp).testTag("empty_create_note_button"),
-      ) {
-        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(stringResource(R.string.home_empty_cta))
       }
     }
   }

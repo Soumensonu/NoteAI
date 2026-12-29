@@ -13,9 +13,12 @@ import com.example.data.local.NoteLinkEntity
 import com.example.data.local.NotePageEntity
 import com.example.data.local.NoteTagCrossRef
 import com.example.data.local.NoteTapeEntity
+import com.example.data.local.StickyNoteEntity
 import com.example.data.local.TagEntity
 import com.example.data.media.AudioRecorderHelper
+import com.example.data.media.NoteImageHelper
 import com.example.data.media.PdfDocumentHelper
+import com.example.data.model.NoteContentJsonHelper
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -47,6 +50,24 @@ data class BackupManifest(
   val aiMessages: List<BackupAiMessage> = emptyList(),
   val tapes: List<BackupTape> = emptyList(),
   val audioAttachments: List<BackupAudio> = emptyList(),
+  val stickyNotes: List<BackupStickyNote> = emptyList(),
+)
+
+@Serializable
+data class BackupStickyNote(
+  val id: String = "",
+  val title: String = "",
+  val content: String = "",
+  val checklistJson: String = "[]",
+  val colorKey: String = "YELLOW",
+  val isPinned: Boolean = false,
+  val sortOrder: Int = 0,
+  val reminderAt: Long? = null,
+  val isTrashed: Boolean = false,
+  val trashedAt: Long? = null,
+  val isWidgetPinned: Boolean = false,
+  val createdAt: Long = 0L,
+  val updatedAt: Long = 0L,
 )
 
 @Serializable
@@ -58,6 +79,7 @@ data class BackupCategory(
   val icon: String = "folder",
   val isPinned: Boolean = false,
   val pinOrder: Int = 0,
+  val isLocked: Boolean = false,
   val createdAt: Long = 0L,
 )
 
@@ -71,8 +93,15 @@ data class BackupNote(
   val isPinned: Boolean = false,
   val pinOrder: Int = 0,
   val ocrText: String = "",
+  val bodyText: String = "",
+  val checklistJson: String = "[]",
   val audioPath: String? = null,
   val pdfFileName: String? = null,
+  val imageFileNames: List<String> = emptyList(),
+  val isTrashed: Boolean = false,
+  val trashedAt: Long? = null,
+  val reminderAt: Long? = null,
+  val isLocked: Boolean = false,
   val syncStatus: String = "LOCAL",
   val createdAt: Long = 0L,
   val updatedAt: Long = 0L,
@@ -192,9 +221,11 @@ class NoteAiBackupManager(
         val messages = database.aiChatDao().getAllMessages()
         val tapes = database.noteTapeDao().getAllTapes()
         val audioList = database.noteAudioDao().getAllAudio()
+        val stickyNotes = database.stickyNoteDao().getAllStickyNotes()
 
         val pdfFilesToBundle = mutableMapOf<String, File>()
         val audioFilesToBundle = mutableMapOf<String, File>()
+        val imageFilesToBundle = mutableMapOf<String, File>()
 
         val backupNotes = notes.map { note ->
           val pdfFileName =
@@ -208,6 +239,13 @@ class NoteAiBackupManager(
                 null
               }
             }
+          val imageNames = NoteContentJsonHelper.parseImagePaths(note.imagePathsJson).mapNotNull { path ->
+            val file = File(path)
+            if (file.exists() && file.isFile && file.name.isNotBlank()) {
+              imageFilesToBundle[file.name] = file
+              file.name
+            } else null
+          }
           BackupNote(
             id = note.id,
             title = note.title,
@@ -217,8 +255,15 @@ class NoteAiBackupManager(
             isPinned = note.isPinned,
             pinOrder = note.pinOrder,
             ocrText = note.ocrText,
+            bodyText = note.bodyText,
+            checklistJson = note.checklistJson,
             audioPath = note.audioPath,
             pdfFileName = pdfFileName,
+            imageFileNames = imageNames,
+            isTrashed = note.isTrashed,
+            trashedAt = note.trashedAt,
+            reminderAt = note.reminderAt,
+            isLocked = note.isLocked,
             syncStatus = note.syncStatus,
             createdAt = note.createdAt,
             updatedAt = note.updatedAt,
@@ -255,6 +300,7 @@ class NoteAiBackupManager(
                 icon = it.icon,
                 isPinned = it.isPinned,
                 pinOrder = it.pinOrder,
+                isLocked = it.isLocked,
                 createdAt = it.createdAt,
               )
             },
@@ -307,6 +353,23 @@ class NoteAiBackupManager(
               )
             },
             audioAttachments = backupAudio,
+            stickyNotes = stickyNotes.map {
+              BackupStickyNote(
+                id = it.id,
+                title = it.title,
+                content = it.content,
+                checklistJson = it.checklistJson,
+                colorKey = it.colorKey,
+                isPinned = it.isPinned,
+                sortOrder = it.sortOrder,
+                reminderAt = it.reminderAt,
+                isTrashed = it.isTrashed,
+                trashedAt = it.trashedAt,
+                isWidgetPinned = it.isWidgetPinned,
+                createdAt = it.createdAt,
+                updatedAt = it.updatedAt,
+              )
+            },
           )
 
         val manifestBytes = json.encodeToString(manifest).toByteArray(StandardCharsets.UTF_8)
@@ -327,12 +390,18 @@ class NoteAiBackupManager(
             FileInputStream(file).use { it.copyTo(zip) }
             zip.closeEntry()
           }
+
+          imageFilesToBundle.forEach { (safeName, file) ->
+            zip.putNextEntry(ZipEntry("$IMAGE_FOLDER/$safeName"))
+            FileInputStream(file).use { it.copyTo(zip) }
+            zip.closeEntry()
+          }
           zip.flush()
         }
 
         securityStorage.recordBackupTimestamp(now)
         BackupOperationResult.Success(
-          "Backed up ${notes.size} notes, ${pages.size} pages, ${tapes.size} tapes, and ${audioFilesToBundle.size} audio clips."
+          "Backed up ${notes.size} notes, ${stickyNotes.size} sticky notes, ${pages.size} pages, and ${audioFilesToBundle.size} audio clips."
         )
       } catch (_: Exception) {
         BackupOperationResult.Failure("Could not export ZIP backup. Please try again.")
@@ -387,12 +456,15 @@ class NoteAiBackupManager(
       try {
         val pdfDir = PdfDocumentHelper.getImportedPdfDir(context)
         val audioDir = AudioRecorderHelper.getAudioNotesDir(context)
+        val imageDir = NoteImageHelper.getNoteImagesDir(context)
         val pdfCanonicalBase = pdfDir.canonicalPath + File.separator
         val audioCanonicalBase = audioDir.canonicalPath + File.separator
+        val imageCanonicalBase = imageDir.canonicalPath + File.separator
 
         var manifest: BackupManifest? = null
         val restoredPdfPaths = mutableMapOf<String, String>()
         val restoredAudioPaths = mutableMapOf<String, String>()
+        val restoredImagePaths = mutableMapOf<String, String>()
 
         ZipInputStream(BufferedInputStream(inputStream)).use { zip ->
           var entry = zip.nextEntry
@@ -427,6 +499,17 @@ class NoteAiBackupManager(
                     }
                   }
                 }
+                rawName.startsWith("$IMAGE_FOLDER/") -> {
+                  val baseName = File(rawName.removePrefix("$IMAGE_FOLDER/")).name
+                  if (baseName.isNotBlank() && !baseName.contains('/')) {
+                    val dest = File(imageDir, baseName)
+                    if (dest.canonicalPath.startsWith(imageCanonicalBase)) {
+                      if (writeBoundedFile(zip, dest, MAX_ASSET_BYTES)) {
+                        restoredImagePaths[baseName] = dest.absolutePath
+                      }
+                    }
+                  }
+                }
               }
             }
             zip.closeEntry()
@@ -443,6 +526,7 @@ class NoteAiBackupManager(
 
         database.withTransaction {
           // Clear child tables first, then parent tables
+          database.stickyNoteDao().deleteAllStickyNotes()
           database.noteAudioDao().deleteAllAudio()
           database.noteTapeDao().deleteAllTapes()
           database.aiChatDao().clearAllMessages()
@@ -466,6 +550,7 @@ class NoteAiBackupManager(
                   icon = cat.icon,
                   isPinned = cat.isPinned,
                   pinOrder = cat.pinOrder,
+                  isLocked = cat.isLocked,
                   createdAt = cat.createdAt,
                 )
               )
@@ -481,6 +566,7 @@ class NoteAiBackupManager(
           parsed.notes.filter { it.id.isNotBlank() }.forEach { note ->
             val safeCatId = note.categoryId?.takeIf { it in validCategoryIds }
             val safePdfPath = note.pdfFileName?.let { restoredPdfPaths[it] }
+            val safeImages = note.imageFileNames.mapNotNull { restoredImagePaths[it] }
             database.noteDao().upsertNote(
               NoteEntity(
                 id = note.id,
@@ -491,8 +577,15 @@ class NoteAiBackupManager(
                 isPinned = note.isPinned,
                 pinOrder = note.pinOrder,
                 ocrText = note.ocrText,
+                bodyText = note.bodyText,
+                checklistJson = note.checklistJson.ifBlank { "[]" },
                 audioPath = note.audioPath,
                 pdfUriPath = safePdfPath,
+                imagePathsJson = NoteContentJsonHelper.encodeImagePaths(safeImages),
+                isTrashed = note.isTrashed,
+                trashedAt = note.trashedAt,
+                reminderAt = note.reminderAt,
+                isLocked = note.isLocked,
                 syncStatus = note.syncStatus,
                 createdAt = note.createdAt,
                 updatedAt = note.updatedAt,
@@ -597,10 +690,32 @@ class NoteAiBackupManager(
                 )
               }
           )
+          // Insert sticky notes
+          database.stickyNoteDao().upsertAll(
+            parsed.stickyNotes
+              .filter { it.id.isNotBlank() }
+              .map { s ->
+                StickyNoteEntity(
+                  id = s.id,
+                  title = s.title,
+                  content = s.content,
+                  checklistJson = s.checklistJson.ifBlank { "[]" },
+                  colorKey = s.colorKey,
+                  isPinned = s.isPinned,
+                  sortOrder = s.sortOrder,
+                  reminderAt = s.reminderAt,
+                  isTrashed = s.isTrashed,
+                  trashedAt = s.trashedAt,
+                  isWidgetPinned = s.isWidgetPinned,
+                  createdAt = s.createdAt,
+                  updatedAt = s.updatedAt,
+                )
+              }
+          )
         }
 
         BackupOperationResult.Success(
-          "Restored ${parsed.notes.size} notes, ${parsed.categories.size} categories, ${parsed.tapes.size} tapes, and ${restoredAudioPaths.size} audio clips."
+          "Restored ${parsed.notes.size} notes, ${parsed.stickyNotes.size} sticky notes, ${parsed.categories.size} categories, and ${restoredAudioPaths.size} audio clips."
         )
       } catch (_: Exception) {
         BackupOperationResult.Failure("Restore failed safely; your backup file was not modified.")
@@ -662,10 +777,11 @@ class NoteAiBackupManager(
   }
 
   companion object {
-    const val CURRENT_SCHEMA_VERSION = 1
+    const val CURRENT_SCHEMA_VERSION = 2
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val PDF_FOLDER = "pdfs"
     private const val AUDIO_FOLDER = "audio"
+    private const val IMAGE_FOLDER = "images"
     private const val MAX_MANIFEST_BYTES = 25L * 1024L * 1024L
     private const val MAX_ASSET_BYTES = 80L * 1024L * 1024L
   }

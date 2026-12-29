@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Optional biometric app lock -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- In-app APK update installation via system package installer (explicit user action) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Local reminders notification permission (requested at runtime on Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".NoteAiApplication"
@@ -43,6 +47,24 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Android Home Screen Sticky Note Widget -->
+        <receiver
+            android:name=".widget.StickyNoteWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_sticky_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sticky_note_widget_info" />
+        </receiver>
+
+        <!-- Local Note & Sticky Note Reminders -->
+        <receiver
+            android:name=".data.reminders.ReminderBroadcastReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

@@ -21,6 +21,9 @@ import com.example.data.media.AudioRecorderHelper
 import com.example.data.media.ExportPageData
 import com.example.data.media.PdfDocumentHelper
 import com.example.data.media.RecordedAudioResult
+import com.example.data.media.NoteImageHelper
+import com.example.data.model.ChecklistItem
+import com.example.data.model.NoteContentJsonHelper
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
 import com.example.data.model.InkTool
@@ -80,6 +83,16 @@ data class DrawingUiState(
   val transcribingAudioId: String? = null,
   val audioError: String? = null,
   val isExportingPdf: Boolean = false,
+  val isTextMode: Boolean = false,
+  val bodyText: String = "",
+  val checklist: List<ChecklistItem> = emptyList(),
+  val autoMoveCompleted: Boolean = true,
+  val imagePaths: List<String> = emptyList(),
+  val isExtractingOcr: Boolean = false,
+  val canUndoText: Boolean = false,
+  val canRedoText: Boolean = false,
+  val reminderAt: Long? = null,
+  val isLocked: Boolean = false,
 )
 
 data class NoteMetadataBundle(
@@ -198,6 +211,9 @@ class DrawingViewModel(
   val eraserPaddingPx: Float = 48f
   private var erasedDuringGesture = false
 
+  private val textHistory = mutableListOf<String>()
+  private var textHistoryIndex = -1
+
   init {
     loadInitialNote()
   }
@@ -209,6 +225,25 @@ class DrawingViewModel(
       val pdfPages = PdfDocumentHelper.getPdfPageCount(pdfPath)
       val storedPages = noteRepository.getNotePageCount(noteId)
       val totalPages = maxOf(1, storedPages, pdfPages)
+      val loadedBody = note?.bodyText.orEmpty()
+      val loadedChecklist = NoteContentJsonHelper.parseChecklist(note?.checklistJson)
+      val loadedImages = NoteContentJsonHelper.parseImagePaths(note?.imagePathsJson)
+
+      textHistory.clear()
+      textHistory.add(loadedBody)
+      textHistoryIndex = 0
+
+      _uiState.update {
+        it.copy(
+          bodyText = loadedBody,
+          checklist = loadedChecklist,
+          imagePaths = loadedImages,
+          reminderAt = note?.reminderAt,
+          isLocked = note?.isLocked ?: false,
+          canUndoText = false,
+          canRedoText = false,
+        )
+      }
 
       loadPageContent(
         pageIndex = 0,
@@ -845,6 +880,153 @@ class DrawingViewModel(
 
   fun removeOutgoingLink(targetNoteId: String) {
     viewModelScope.launch { noteRepository.removeNoteLink(noteId, targetNoteId) }
+  }
+
+  // Rich Text, Checklist, Images, Reminders & Locks
+  fun setTextMode(enabled: Boolean) {
+    _uiState.update { it.copy(isTextMode = enabled, isEraserMode = false, isTapeMode = false) }
+  }
+
+  fun updateBodyText(newText: String) {
+    if (textHistoryIndex < textHistory.lastIndex) {
+      textHistory.subList(textHistoryIndex + 1, textHistory.size).clear()
+    }
+    textHistory.add(newText)
+    if (textHistory.size > 40) textHistory.removeAt(0)
+    textHistoryIndex = textHistory.lastIndex
+    _uiState.update {
+      it.copy(
+        bodyText = newText,
+        canUndoText = textHistoryIndex > 0,
+        canRedoText = false,
+      )
+    }
+    viewModelScope.launch {
+      noteRepository.updateNoteBodyText(noteId, newText)
+      noteRepository.syncWikiLinks(noteId, newText)
+    }
+  }
+
+  fun undoText() {
+    if (textHistoryIndex <= 0) return
+    textHistoryIndex--
+    val prev = textHistory[textHistoryIndex]
+    _uiState.update {
+      it.copy(
+        bodyText = prev,
+        canUndoText = textHistoryIndex > 0,
+        canRedoText = textHistoryIndex < textHistory.lastIndex,
+      )
+    }
+    viewModelScope.launch { noteRepository.updateNoteBodyText(noteId, prev) }
+  }
+
+  fun redoText() {
+    if (textHistoryIndex >= textHistory.lastIndex) return
+    textHistoryIndex++
+    val next = textHistory[textHistoryIndex]
+    _uiState.update {
+      it.copy(
+        bodyText = next,
+        canUndoText = textHistoryIndex > 0,
+        canRedoText = textHistoryIndex < textHistory.lastIndex,
+      )
+    }
+    viewModelScope.launch { noteRepository.updateNoteBodyText(noteId, next) }
+  }
+
+  fun addChecklistItem(text: String) {
+    val clean = text.trim().ifEmpty { return }
+    val updated = _uiState.value.checklist + ChecklistItem(text = clean)
+    persistChecklist(updated)
+  }
+
+  fun toggleChecklistItem(itemId: String, checked: Boolean) {
+    val updated = _uiState.value.checklist.map {
+      if (it.id == itemId) it.copy(isChecked = checked) else it
+    }
+    persistChecklist(updated)
+  }
+
+  fun removeChecklistItem(itemId: String) {
+    val updated = _uiState.value.checklist.filterNot { it.id == itemId }
+    persistChecklist(updated)
+  }
+
+  fun toggleAutoMoveCompleted(enabled: Boolean) {
+    _uiState.update { it.copy(autoMoveCompleted = enabled) }
+  }
+
+  private fun persistChecklist(items: List<ChecklistItem>) {
+    _uiState.update { it.copy(checklist = items) }
+    val json = NoteContentJsonHelper.encodeChecklist(items)
+    viewModelScope.launch { noteRepository.updateNoteChecklist(noteId, json) }
+  }
+
+  fun addImagePath(path: String) {
+    val updated = (_uiState.value.imagePaths + path).distinct()
+    _uiState.update { it.copy(imagePaths = updated) }
+    val json = NoteContentJsonHelper.encodeImagePaths(updated)
+    viewModelScope.launch { noteRepository.updateNoteImagePaths(noteId, json) }
+  }
+
+  fun removeImagePath(path: String) {
+    val updated = _uiState.value.imagePaths.filterNot { it == path }
+    _uiState.update { it.copy(imagePaths = updated) }
+    val json = NoteContentJsonHelper.encodeImagePaths(updated)
+    viewModelScope.launch {
+      noteRepository.updateNoteImagePaths(noteId, json)
+      NoteImageHelper.deleteImageFile(path)
+    }
+  }
+
+  fun extractOcrFromImage(path: String, onDone: (String) -> Unit) {
+    if (_uiState.value.isExtractingOcr) return
+    if (!geminiAiService.isConnected) {
+      onDone("Add your Gemini API key in Settings to extract text from photos.")
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isExtractingOcr = true) }
+      val bytes = NoteImageHelper.loadJpegBytesForOcr(path)
+      if (bytes == null) {
+        _uiState.update { it.copy(isExtractingOcr = false) }
+        onDone("Could not read photo.")
+        return@launch
+      }
+      val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+      val response = geminiAiService.runAction(
+        AiRequest(
+          noteId = noteId,
+          noteTitle = _uiState.value.title,
+          action = AiActionType.OCR,
+          prompt = "Transcribe all visible text cleanly from this image.",
+          strokeCount = 0,
+          templateName = _uiState.value.template.displayName,
+          imageBase64Jpeg = b64,
+        )
+      )
+      _uiState.update { it.copy(isExtractingOcr = false) }
+      if (!response.isError && response.body.isNotBlank()) {
+        val merged = if (_uiState.value.bodyText.isBlank()) response.body.trim()
+          else "${_uiState.value.bodyText.trim()}\n\n${response.body.trim()}"
+        updateBodyText(merged)
+        noteRepository.appendNoteOcrText(noteId, response.body.trim())
+        onDone("Text extracted into note!")
+      } else {
+        onDone(response.body.ifBlank { "OCR failed." })
+      }
+    }
+  }
+
+  fun updateNoteReminder(reminderAt: Long?) {
+    _uiState.update { it.copy(reminderAt = reminderAt) }
+    viewModelScope.launch { noteRepository.updateNoteReminder(noteId, reminderAt) }
+  }
+
+  fun updateNoteLocked(locked: Boolean) {
+    _uiState.update { it.copy(isLocked = locked) }
+    viewModelScope.launch { noteRepository.updateNoteLocked(noteId, locked) }
   }
 
   class Factory(

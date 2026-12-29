@@ -27,9 +27,12 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -71,10 +75,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.media.NoteExportHelper
 import com.example.data.media.PdfDocumentHelper
 import com.example.data.model.PaperTemplate
 import com.example.data.model.SyncStatus
+import com.example.data.reminders.ReminderScheduler
 import com.example.ui.components.NoteMetadataSheet
+import com.example.ui.components.ReminderPickerDialog
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.SageSynced
 import java.io.File
@@ -103,7 +110,13 @@ fun DrawingCanvasScreen(
   var showOverflowMenu by remember { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
   var showPdfExportDialog by remember { mutableStateOf(false) }
+  var showReminderDialog by remember { mutableStateOf(false) }
   var pendingExportOptions by remember { mutableStateOf(Triple(false, true, false)) }
+
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+      showReminderDialog = true
+    }
 
   val importPdfLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -147,32 +160,61 @@ fun DrawingCanvasScreen(
     snackbarHost = { SnackbarHost(snackbarHostState) },
   ) { _ ->
   Box(modifier = Modifier.fillMaxSize()) {
-    // Full-bleed paper/PDF background + dry ink + wet ink / eraser + active recall tape surface
-    InkCanvasView(
-      template = uiState.template,
-      strokes = uiState.strokes,
-      currentBrush = currentBrush,
-      onGetNextBrush = { viewModel.getCurrentBrush() },
-      onStrokesFinished = viewModel::onStrokesFinished,
-      isEraserMode = uiState.isEraserMode,
-      eraserRadiusPx = viewModel.eraserPaddingPx,
-      onEraseStart = viewModel::startErase,
-      onErase = viewModel::erase,
-      onEraseEnd = viewModel::endErase,
-      pdfPageBitmap = uiState.pdfPageBitmap,
-      tapes = pageTapes,
-      isTapeMode = uiState.isTapeMode,
-      selectedTapeColorHex = uiState.selectedTapeColorHex,
-      onAddTape = viewModel::addTape,
-      onToggleTapeReveal = viewModel::toggleTapeReveal,
-      onDeleteTape = viewModel::deleteTape,
-      onCanvasSizeMeasured = viewModel::onCanvasSizeMeasured,
-      modifier = Modifier.fillMaxSize(),
-    )
+    // Switch smoothly between full-bleed Ink Canvas and Rich Text + Checklist panel
+    if (uiState.isTextMode) {
+      val otherNotes = remember(metadataBundle.allNotes, uiState.noteId) {
+        metadataBundle.allNotes.filter { it.id != uiState.noteId }
+      }
+      NoteTextChecklistPanel(
+        bodyText = uiState.bodyText,
+        checklist = uiState.checklist,
+        autoMoveCompleted = uiState.autoMoveCompleted,
+        imagePaths = uiState.imagePaths,
+        isExtractingOcr = uiState.isExtractingOcr,
+        otherNotes = otherNotes,
+        onBodyTextChange = viewModel::updateBodyText,
+        onToggleChecklistItem = viewModel::toggleChecklistItem,
+        onAddChecklistItem = viewModel::addChecklistItem,
+        onRemoveChecklistItem = viewModel::removeChecklistItem,
+        onToggleAutoMoveCompleted = viewModel::toggleAutoMoveCompleted,
+        onImageAdded = viewModel::addImagePath,
+        onImageRemoved = viewModel::removeImagePath,
+        onExtractOcrFromImage = { path ->
+          viewModel.extractOcrFromImage(path) { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+          }
+        },
+        onJumpToNote = onNavigateToNote,
+        onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+      )
+    } else {
+      InkCanvasView(
+        template = uiState.template,
+        strokes = uiState.strokes,
+        currentBrush = currentBrush,
+        onGetNextBrush = { viewModel.getCurrentBrush() },
+        onStrokesFinished = viewModel::onStrokesFinished,
+        isEraserMode = uiState.isEraserMode,
+        eraserRadiusPx = viewModel.eraserPaddingPx,
+        onEraseStart = viewModel::startErase,
+        onErase = viewModel::erase,
+        onEraseEnd = viewModel::endErase,
+        pdfPageBitmap = uiState.pdfPageBitmap,
+        tapes = pageTapes,
+        isTapeMode = uiState.isTapeMode,
+        selectedTapeColorHex = uiState.selectedTapeColorHex,
+        onAddTape = viewModel::addTape,
+        onToggleTapeReveal = viewModel::toggleTapeReveal,
+        onDeleteTape = viewModel::deleteTape,
+        onCanvasSizeMeasured = viewModel::onCanvasSizeMeasured,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
 
     // Gentle empty-page hint that fades out as soon as the user begins sketching
     AnimatedVisibility(
-      visible = !uiState.isLoading && uiState.strokes.isEmpty() && uiState.pdfPageBitmap == null && pageTapes.isEmpty(),
+      visible = !uiState.isTextMode && !uiState.isLoading && uiState.strokes.isEmpty() && uiState.pdfPageBitmap == null && pageTapes.isEmpty(),
       enter = fadeIn(),
       exit = fadeOut(),
       modifier = Modifier.align(Alignment.Center),
@@ -277,8 +319,8 @@ fun DrawingCanvasScreen(
           }
 
           IconButton(
-            onClick = viewModel::undo,
-            enabled = uiState.canUndo,
+            onClick = { if (uiState.isTextMode) viewModel.undoText() else viewModel.undo() },
+            enabled = if (uiState.isTextMode) uiState.canUndoText else uiState.canUndo,
             modifier = Modifier.testTag("undo_button"),
           ) {
             Icon(
@@ -289,8 +331,8 @@ fun DrawingCanvasScreen(
           }
 
           IconButton(
-            onClick = viewModel::redo,
-            enabled = uiState.canRedo,
+            onClick = { if (uiState.isTextMode) viewModel.redoText() else viewModel.redo() },
+            enabled = if (uiState.isTextMode) uiState.canRedoText else uiState.canRedo,
             modifier = Modifier.testTag("redo_button"),
           ) {
             Icon(
@@ -410,6 +452,25 @@ fun DrawingCanvasScreen(
                 modifier = Modifier.testTag("import_pdf_menu_item"),
               )
               DropdownMenuItem(
+                text = { Text(stringResource(R.string.reminder_set_title)) },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Outlined.Alarm,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                onClick = {
+                  showOverflowMenu = false
+                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                  } else {
+                    showReminderDialog = true
+                  }
+                },
+                modifier = Modifier.testTag("note_reminder_menu_item"),
+              )
+              DropdownMenuItem(
                 text = { Text("Export Clean PDF") },
                 leadingIcon = {
                   Icon(
@@ -423,6 +484,58 @@ fun DrawingCanvasScreen(
                   showPdfExportDialog = true
                 },
                 modifier = Modifier.testTag("export_pdf_menu_item"),
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.export_markdown)) },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Outlined.Description,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                onClick = {
+                  showOverflowMenu = false
+                  val note = metadataBundle.note
+                  if (note != null) {
+                    val md =
+                      NoteExportHelper.buildMarkdown(
+                        note.copy(
+                          bodyText = uiState.bodyText,
+                          checklistJson = com.example.data.model.NoteContentJsonHelper.encodeChecklist(uiState.checklist),
+                        ),
+                        noteAudioClips,
+                      )
+                    NoteExportHelper.shareTextFile(context, note.title, md, "md", "text/markdown")
+                  }
+                },
+                modifier = Modifier.testTag("export_markdown_menu_item"),
+              )
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.export_plain_text)) },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Outlined.TextSnippet,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                onClick = {
+                  showOverflowMenu = false
+                  val note = metadataBundle.note
+                  if (note != null) {
+                    val txt =
+                      NoteExportHelper.buildPlainText(
+                        note.copy(
+                          bodyText = uiState.bodyText,
+                          checklistJson = com.example.data.model.NoteContentJsonHelper.encodeChecklist(uiState.checklist),
+                        ),
+                        noteAudioClips,
+                      )
+                    NoteExportHelper.shareTextFile(context, note.title, txt, "txt", "text/plain")
+                  }
+                },
+                modifier = Modifier.testTag("export_text_menu_item"),
               )
               DropdownMenuItem(
                 text = { Text("Add Blank Page") },
@@ -497,6 +610,35 @@ fun DrawingCanvasScreen(
               )
             }
           }
+        }
+      }
+
+      // Mode switcher pill: Ink Canvas vs Text & Checklist
+      Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 3.dp,
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          androidx.compose.material3.FilterChip(
+            selected = !uiState.isTextMode,
+            onClick = { viewModel.setTextMode(false) },
+            leadingIcon = { Icon(Icons.Outlined.Draw, contentDescription = null, modifier = Modifier.size(15.dp)) },
+            label = { Text(stringResource(R.string.mode_ink)) },
+            modifier = Modifier.testTag("mode_ink_chip"),
+          )
+          androidx.compose.material3.FilterChip(
+            selected = uiState.isTextMode,
+            onClick = { viewModel.setTextMode(true) },
+            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(15.dp)) },
+            label = { Text(stringResource(R.string.mode_text_checklist)) },
+            modifier = Modifier.testTag("mode_text_chip"),
+          )
         }
       }
 
@@ -606,29 +748,31 @@ fun DrawingCanvasScreen(
       }
     }
 
-    // Floating Bottom Brush Toolbar (+ Eraser + Active Recall Tape toggle)
-    FloatingToolbar(
-      selectedTool = uiState.selectedTool,
-      selectedColor = uiState.selectedColor,
-      brushSize = uiState.brushSize,
-      isEraserMode = uiState.isEraserMode,
-      isTapeMode = uiState.isTapeMode,
-      selectedTapeColorHex = uiState.selectedTapeColorHex,
-      customFavoriteColors = customColors,
-      onSelectTool = viewModel::selectTool,
-      onSelectColor = viewModel::selectColor,
-      onSaveCustomColor = viewModel::saveCustomFavoriteColor,
-      onRemoveCustomColor = viewModel::removeCustomFavoriteColor,
-      onBrushSizeChange = viewModel::updateBrushSize,
-      onToggleEraser = viewModel::toggleEraserMode,
-      onToggleTapeMode = viewModel::toggleTapeMode,
-      onSelectTapeColor = viewModel::selectTapeColor,
-      modifier =
-        Modifier
-          .align(Alignment.BottomCenter)
-          .navigationBarsPadding()
-          .padding(bottom = 14.dp),
-    )
+    // Floating Bottom Brush Toolbar (shown only in Ink mode)
+    if (!uiState.isTextMode) {
+      FloatingToolbar(
+        selectedTool = uiState.selectedTool,
+        selectedColor = uiState.selectedColor,
+        brushSize = uiState.brushSize,
+        isEraserMode = uiState.isEraserMode,
+        isTapeMode = uiState.isTapeMode,
+        selectedTapeColorHex = uiState.selectedTapeColorHex,
+        customFavoriteColors = customColors,
+        onSelectTool = viewModel::selectTool,
+        onSelectColor = viewModel::selectColor,
+        onSaveCustomColor = viewModel::saveCustomFavoriteColor,
+        onRemoveCustomColor = viewModel::removeCustomFavoriteColor,
+        onBrushSizeChange = viewModel::updateBrushSize,
+        onToggleEraser = viewModel::toggleEraserMode,
+        onToggleTapeMode = viewModel::toggleTapeMode,
+        onSelectTapeColor = viewModel::selectTapeColor,
+        modifier =
+          Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(bottom = 14.dp),
+      )
+    }
 
     Spacer(modifier = Modifier.size(0.dp))
   }
@@ -710,6 +854,9 @@ fun DrawingCanvasScreen(
       onSelectCategory = viewModel::updateNoteCategory,
       onSelectCoverColor = viewModel::updateNoteCoverColor,
       onTogglePin = viewModel::toggleNotePin,
+      onToggleLock = { locked ->
+        viewModel.updateNoteLocked(locked)
+      },
       onAttachTag = viewModel::attachTag,
       onDetachTag = viewModel::detachTag,
       onAddLink = viewModel::addOutgoingLink,
@@ -776,6 +923,31 @@ fun DrawingCanvasScreen(
           } else {
             snackbarHostState.showSnackbar("Failed to generate PDF for sharing.")
           }
+        }
+      },
+    )
+  }
+
+  if (showReminderDialog) {
+    ReminderPickerDialog(
+      title = uiState.title,
+      currentReminderAt = uiState.reminderAt,
+      onDismiss = { showReminderDialog = false },
+      onSave = { ts ->
+        viewModel.updateNoteReminder(ts)
+        if (ts != null) {
+          ReminderScheduler.scheduleReminder(
+            context = context,
+            targetId = uiState.noteId,
+            targetType = "note",
+            title = uiState.title,
+            body = uiState.bodyText.take(120),
+            triggerAtMs = ts,
+          )
+          scope.launch { snackbarHostState.showSnackbar("Reminder scheduled.") }
+        } else {
+          ReminderScheduler.cancelReminder(context, uiState.noteId, "note")
+          scope.launch { snackbarHostState.showSnackbar("Reminder cleared.") }
         }
       },
     )

@@ -28,6 +28,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddLink
@@ -91,6 +93,7 @@ fun NoteMetadataSheet(
   onSelectCategory: (Long?) -> Unit,
   onSelectCoverColor: (String) -> Unit,
   onTogglePin: (Boolean) -> Unit,
+  onToggleLock: ((Boolean) -> Unit)? = null,
   onAttachTag: (String) -> Unit,
   onDetachTag: (Long) -> Unit,
   onAddLink: (targetNoteId: String) -> Unit,
@@ -223,6 +226,39 @@ fun NoteMetadataSheet(
             onCheckedChange = onTogglePin,
             modifier = Modifier.testTag("metadata_pin_switch"),
           )
+        }
+      }
+
+      // Lock Note Toggle Row
+      if (onToggleLock != null) {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(
+                imageVector = if (note.isLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                contentDescription = null,
+                tint = if (note.isLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+              )
+              Text("Lock note with PIN / Biometric", style = MaterialTheme.typography.titleSmall)
+            }
+            Switch(
+              checked = note.isLocked,
+              onCheckedChange = onToggleLock,
+              modifier = Modifier.testTag("metadata_lock_switch"),
+            )
+          }
         }
       }
 

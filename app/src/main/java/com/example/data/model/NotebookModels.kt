@@ -110,6 +110,181 @@ enum class AppThemeMode(val displayName: String) {
 }
 
 /**
+ * Global UI text scale multiplier persisted in DataStore.
+ */
+enum class AppTextScale(val displayName: String, val multiplier: Float) {
+  SMALL("Small", 0.90f),
+  NORMAL("Default", 1.00f),
+  LARGE("Large", 1.15f),
+  XLARGE("Extra Large", 1.28f);
+
+  companion object {
+    fun fromNameOrDefault(raw: String?): AppTextScale =
+      entries.firstOrNull { it.name == raw } ?: NORMAL
+  }
+}
+
+/**
+ * Interactive checklist item stored as JSON inside a Note or Sticky Note.
+ */
+@Serializable
+data class ChecklistItem(
+  val id: String = java.util.UUID.randomUUID().toString(),
+  val text: String = "",
+  val isChecked: Boolean = false,
+)
+
+/**
+ * Palette presets for Sticky Notes (tailored for both light pastel and dark-glass modes).
+ */
+enum class StickyNoteColor(
+  val displayName: String,
+  val lightHex: Long,
+  val darkHex: Long,
+  val accentHex: Long,
+) {
+  YELLOW("Sunbeam", 0xFFFFF3B0, 0xFF3A3114, 0xFFFACC15),
+  CYAN("Sky Cyan", 0xFFCFFAFE, 0xFF0E2F3D, 0xFF22D3EE),
+  LAVENDER("Lavender", 0xFFEDE9FE, 0xFF281F44, 0xFFA78BFA),
+  MINT("Mint", 0xFFD1FAE5, 0xFF103227, 0xFF34D399),
+  CORAL("Coral", 0xFFFFE4E6, 0xFF3B1D24, 0xFFFB7185),
+  SLATE("Slate Glass", 0xFFE2E8F0, 0xFF1A2233, 0xFF94A3B8);
+
+  companion object {
+    fun fromKeyOrDefault(raw: String?): StickyNoteColor =
+      entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: YELLOW
+  }
+}
+
+/**
+ * Domain model for Sticky Notes Board and Home Screen Sticky Note Widget.
+ */
+data class StickyNoteItem(
+  val id: String,
+  val title: String,
+  val content: String,
+  val checklistJson: String = "[]",
+  val color: StickyNoteColor = StickyNoteColor.YELLOW,
+  val isPinned: Boolean = false,
+  val sortOrder: Int = 0,
+  val reminderAt: Long? = null,
+  val isTrashed: Boolean = false,
+  val trashedAt: Long? = null,
+  val isWidgetPinned: Boolean = false,
+  val createdAt: Long,
+  val updatedAt: Long,
+)
+
+/**
+ * Starter templates for one-tap rich note creation.
+ */
+enum class StarterTemplate(
+  val displayName: String,
+  val defaultTitle: String,
+  val paperTemplate: PaperTemplate,
+  val defaultCoverHex: String,
+  val bodyText: String,
+  val checklistItems: List<String>,
+  val defaultTags: List<String>,
+) {
+  BLANK(
+    displayName = "Blank",
+    defaultTitle = "",
+    paperTemplate = PaperTemplate.DOT_GRID,
+    defaultCoverHex = "#1D3557",
+    bodyText = "",
+    checklistItems = emptyList(),
+    defaultTags = emptyList(),
+  ),
+  DAILY_JOURNAL(
+    displayName = "Daily Journal",
+    defaultTitle = "Daily Journal",
+    paperTemplate = PaperTemplate.RULED,
+    defaultCoverHex = "#7C3AED",
+    bodyText = "Mood:\n\nHighlights of today:\n\nWhat I'm grateful for:\n\nTomorrow's focus:\n",
+    checklistItems = listOf("Morning intention", "Deep work block", "Evening reflection"),
+    defaultTags = listOf("Journal"),
+  ),
+  MEETING_NOTES(
+    displayName = "Meeting Notes",
+    defaultTitle = "Meeting Notes",
+    paperTemplate = PaperTemplate.RULED,
+    defaultCoverHex = "#0EA5E9",
+    bodyText = "Attendees:\n\nAgenda:\n\nKey Decisions:\n\nNotes:\n",
+    checklistItems = listOf("Share recap", "Follow up on action items"),
+    defaultTags = listOf("Meeting"),
+  ),
+  SHOPPING_TODO(
+    displayName = "Shopping / To-Do",
+    defaultTitle = "Shopping List",
+    paperTemplate = PaperTemplate.DOT_GRID,
+    defaultCoverHex = "#10B981",
+    bodyText = "Quick reminders:\n",
+    checklistItems = listOf("Milk & eggs", "Fresh produce", "Bread", "Coffee"),
+    defaultTags = listOf("To-Do"),
+  ),
+  STUDY_NOTES(
+    displayName = "Study Notes",
+    defaultTitle = "Study Notes",
+    paperTemplate = PaperTemplate.GRID,
+    defaultCoverHex = "#F59E0B",
+    bodyText = "Topic:\n\nCore Concepts:\n\nQuestions to Review:\n\nSummary:\n",
+    checklistItems = listOf("Review key formulas", "Create recall tapes", "Practice quiz"),
+    defaultTags = listOf("Exam"),
+  ),
+  IDEA_BRAINSTORM(
+    displayName = "Idea Brainstorm",
+    defaultTitle = "Idea Brainstorm",
+    paperTemplate = PaperTemplate.DOT_GRID,
+    defaultCoverHex = "#EC4899",
+    bodyText = "Big Idea:\n\nWhy it matters:\n\nRough outline:\n\nRisks & Questions:\n",
+    checklistItems = listOf("Sketch concept", "Research references", "Build quick prototype"),
+    defaultTags = listOf("Idea"),
+  ),
+}
+
+/**
+ * Serialization helpers for ChecklistItem lists and attached image file paths.
+ */
+object NoteContentJsonHelper {
+  private val json = kotlinx.serialization.json.Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+  }
+
+  fun parseChecklist(raw: String?): List<ChecklistItem> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching { json.decodeFromString<List<ChecklistItem>>(raw) }.getOrDefault(emptyList())
+  }
+
+  fun encodeChecklist(items: List<ChecklistItem>): String =
+    runCatching { json.encodeToString(kotlinx.serialization.builtins.ListSerializer(ChecklistItem.serializer()), items) }
+      .getOrDefault("[]")
+
+  fun parseImagePaths(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching {
+      json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.serializer<String>()), raw)
+    }.getOrDefault(emptyList())
+  }
+
+  fun encodeImagePaths(paths: List<String>): String =
+    runCatching {
+      json.encodeToString(kotlinx.serialization.builtins.ListSerializer(kotlinx.serialization.serializer<String>()), paths)
+    }.getOrDefault("[]")
+
+  private val wikiLinkRegex = Regex("\\[\\[([^\\[\\]]{1,120})\\]\\]")
+
+  /** Extracts unique `[[Note Title]]` targets from body text. */
+  fun extractWikiLinkTitles(text: String): List<String> =
+    wikiLinkRegex.findAll(text)
+      .map { it.groupValues[1].trim() }
+      .filter { it.isNotEmpty() }
+      .distinctBy { it.lowercase() }
+      .toList()
+}
+
+/**
  * Filter chips displayed underneath the Home search bar.
  */
 enum class SearchFilter(val label: String) {
@@ -131,6 +306,7 @@ data class CategoryItem(
   val icon: String,
   val isPinned: Boolean,
   val pinOrder: Int,
+  val isLocked: Boolean = false,
   val createdAt: Long,
 )
 
@@ -154,7 +330,7 @@ data class NoteLinkItem(
 )
 
 /**
- * Rich note model (schema v2) displayed across Home, Category Detail, Notebooks, and Canvas.
+ * Rich note model (schema v5) displayed across Home, Category Detail, Notebooks, and Canvas.
  */
 data class NoteItem(
   val id: String,
@@ -165,13 +341,21 @@ data class NoteItem(
   val isPinned: Boolean,
   val pinOrder: Int,
   val ocrText: String,
+  val bodyText: String = "",
+  val checklistJson: String = "[]",
   val audioPath: String?,
   val pdfUriPath: String? = null,
+  val imagePathsJson: String = "[]",
+  val isTrashed: Boolean = false,
+  val trashedAt: Long? = null,
+  val reminderAt: Long? = null,
+  val isLocked: Boolean = false,
   val syncStatus: SyncStatus,
   val createdAt: Long,
   val updatedAt: Long,
   val tags: List<TagItem> = emptyList(),
 )
+
 
 /**
  * Unified item displayed in the Home "Pinned" horizontal carousel.

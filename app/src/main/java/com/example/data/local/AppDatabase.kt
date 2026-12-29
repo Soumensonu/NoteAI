@@ -18,8 +18,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     AiChatMessageEntity::class,
     NoteTapeEntity::class,
     NoteAudioEntity::class,
+    StickyNoteEntity::class,
   ],
-  version = 4,
+  version = 5,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,6 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
   abstract fun aiChatDao(): AiChatDao
   abstract fun noteTapeDao(): NoteTapeDao
   abstract fun noteAudioDao(): NoteAudioDao
+  abstract fun stickyNoteDao(): StickyNoteDao
 
   companion object {
     private const val DATABASE_NAME = "noteai_local.db"
@@ -296,6 +298,62 @@ abstract class AppDatabase : RoomDatabase() {
         }
       }
 
+    /**
+     * Non-destructive migration from Room v4 to v5.
+     * Safely adds `sticky_notes` table plus optional columns on `notes` and `categories`
+     * for text body, checklists, attached images, Recycle Bin soft delete, reminders, and locks.
+     */
+    val MIGRATION_4_5: Migration =
+      object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `sticky_notes` (
+              `id` TEXT NOT NULL,
+              `title` TEXT NOT NULL,
+              `content` TEXT NOT NULL,
+              `checklist_json` TEXT NOT NULL,
+              `color_key` TEXT NOT NULL,
+              `is_pinned` INTEGER NOT NULL,
+              `sort_order` INTEGER NOT NULL,
+              `reminder_at` INTEGER,
+              `is_trashed` INTEGER NOT NULL,
+              `trashed_at` INTEGER,
+              `is_widget_pinned` INTEGER NOT NULL,
+              `created_at` INTEGER NOT NULL,
+              `updated_at` INTEGER NOT NULL,
+              PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+          )
+
+          fun addColumnIfMissing(table: String, column: String, definition: String) {
+            var exists = false
+            db.query("PRAGMA table_info(`$table`)").use { cursor ->
+              val nameIdx = cursor.getColumnIndex("name")
+              while (cursor.moveToNext()) {
+                if (nameIdx >= 0 && cursor.getString(nameIdx) == column) {
+                  exists = true
+                  break
+                }
+              }
+            }
+            if (!exists) {
+              db.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $definition")
+            }
+          }
+
+          addColumnIfMissing("categories", "is_locked", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("notes", "body_text", "TEXT NOT NULL DEFAULT ''")
+          addColumnIfMissing("notes", "checklist_json", "TEXT NOT NULL DEFAULT '[]'")
+          addColumnIfMissing("notes", "image_paths_json", "TEXT NOT NULL DEFAULT '[]'")
+          addColumnIfMissing("notes", "is_trashed", "INTEGER NOT NULL DEFAULT 0")
+          addColumnIfMissing("notes", "trashed_at", "INTEGER DEFAULT NULL")
+          addColumnIfMissing("notes", "reminder_at", "INTEGER DEFAULT NULL")
+          addColumnIfMissing("notes", "is_locked", "INTEGER NOT NULL DEFAULT 0")
+        }
+      }
+
     @Volatile private var instance: AppDatabase? = null
 
     fun getInstance(context: Context): AppDatabase {
@@ -307,7 +365,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 DATABASE_NAME,
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
               .build()
               .also { instance = it }
         }
