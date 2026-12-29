@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">NoteAI</string>
+    <string name="nav_home">ഹോം</string>
+    <string name="nav_notebooks">നോട്ട്ബുക്കുകൾ</string>
+    <string name="nav_ai_chat">AI ചാറ്റ്</string>
+    <string name="nav_settings">ക്രമീകരണങ്ങൾ</string>
+    <string name="home_subtitle">ഡിജിറ്റൽ നോട്ട്ബുക്ക്</string>
+    <string name="home_search_hint">കുറിപ്പുകൾ, വിഭാഗങ്ങൾ, AI തിരയൂ…</string>
+    <string name="home_pinned_section">പിൻ ചെയ്തവ</string>
+    <string name="home_categories_section">വിഭാഗങ്ങളും നോട്ട്ബുക്കുകളും</string>
+    <string name="home_uncategorized_section">തരംതിരിക്കാത്തവ</string>
+    <string name="filter_all">എല്ലാം</string>
+    <string name="filter_notes">കുറിപ്പുകൾ</string>
+    <string name="filter_categories">വിഭാഗങ്ങൾ</string>
+    <string name="filter_tags">ടാഗുകൾ</string>
+    <string name="filter_pinned">പിൻ</string>
+    <string name="ai_chat_title">എന്റെ നോട്ട്ബുക്കിനോട് ചോദിക്കൂ</string>
+    <string name="ai_chat_placeholder">നിങ്ങളുടെ നോട്ട്ബുക്കിനോട് ചോദിക്കൂ…</string>
+    <string name="ai_view_note">കുറിപ്പ് കാണുക</string>
+    <string name="ai_create_summary">സംഗ്രഹം തയ്യാറാക്കുക</string>
+    <string name="settings_title">ക്രമീകരണങ്ങൾ</string>
+    <string name="settings_appearance_title">രൂപവും തീമും</string>
+    <string name="settings_gemini_title">Gemini AI &amp; മോഡലുകൾ</string>
+    <string name="settings_language_title">ഭാഷയും പ്രദേശവും</string>
+    <string name="settings_backup_title">ബാക്കപ്പും ക്ലൗഡ് സിങ്കും</string>
+    <string name="settings_security_title">സുരക്ഷയും ആപ്പ് ലോക്കും</string>
+    <string name="settings_organization_title">വിഭാഗവും ടാഗ് മാനേജറും</string>
+    <string name="settings_about_title">വിവരവും അപ്ഡേറ്റുകളും</string>
+    <string name="action_sync_now">ഇപ്പോൾ സിങ്ക് ചെയ്യുക</string>
+    <string name="action_back">തിരികെ</string>
+    <string name="action_cancel">റദ്ദാക്കുക</string>
+    <string name="action_delete">ഇല്ലാതാക്കുക</string>
+    <string name="splash_tagline">NoteAI — ഡിജിറ്റൽ നോട്ട്ബുക്ക്</string>
+</resources>

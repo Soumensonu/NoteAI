@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">NoteAI</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_notebooks">নোটবুক</string>
+    <string name="nav_ai_chat">AI চেট</string>
+    <string name="nav_settings">ছেটিংছ</string>
+    <string name="home_subtitle">ডিজিটেল নোটবুক</string>
+    <string name="home_search_hint">নোট, শ্ৰেণী, AI বিচাৰক…</string>
+    <string name="home_pinned_section">পিন কৰা</string>
+    <string name="home_categories_section">শ্ৰেণী আৰু নোটবুক</string>
+    <string name="home_uncategorized_section">অশ্ৰেণীকৃত</string>
+    <string name="filter_all">সকলো</string>
+    <string name="filter_notes">নোট</string>
+    <string name="filter_categories">শ্ৰেণী</string>
+    <string name="filter_tags">টেগ</string>
+    <string name="filter_pinned">পিন</string>
+    <string name="ai_chat_title">মোৰ নোটবুকক সোধক</string>
+    <string name="ai_chat_placeholder">আপোনাৰ নোটবুকক সোধক…</string>
+    <string name="ai_view_note">নোট চাওক</string>
+    <string name="ai_create_summary">সাৰাংশ তৈয়াৰ কৰক</string>
+    <string name="settings_title">ছেটিংছ</string>
+    <string name="settings_appearance_title">ৰূপ আৰু থিম</string>
+    <string name="settings_gemini_title">Gemini AI আৰু মডেল</string>
+    <string name="settings_language_title">ভাষা আৰু অঞ্চল</string>
+    <string name="settings_backup_title">বেকআপ আৰু ক্লাউড ছিংক</string>
+    <string name="settings_security_title">সুৰক্ষা আৰু এপ লক</string>
+    <string name="settings_organization_title">শ্ৰেণী আৰু টেগ মেনেজাৰ</string>
+    <string name="settings_about_title">তথ্য আৰু আপডেট</string>
+    <string name="action_sync_now">এতিয়া ছিংক কৰক</string>
+    <string name="action_back">উভতি যাওক</string>
+    <string name="action_cancel">বাতিল</string>
+    <string name="action_delete">মচক</string>
+    <string name="splash_tagline">NoteAI — ডিজিটেল নোটবুক</string>
+</resources>

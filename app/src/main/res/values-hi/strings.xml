@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">NoteAI</string>
+    <string name="nav_home">होम</string>
+    <string name="nav_notebooks">नोटबुक</string>
+    <string name="nav_ai_chat">AI चैट</string>
+    <string name="nav_settings">सेटिंग्स</string>
+    <string name="home_subtitle">डिजिटल नोटबुक</string>
+    <string name="home_search_hint">नोट्स, श्रेणियाँ, AI खोजें…</string>
+    <string name="home_pinned_section">पिन किए गए</string>
+    <string name="home_categories_section">श्रेणियाँ और नोटबुक</string>
+    <string name="home_uncategorized_section">अवर्गीकृत</string>
+    <string name="filter_all">सभी</string>
+    <string name="filter_notes">नोट्स</string>
+    <string name="filter_categories">श्रेणियाँ</string>
+    <string name="filter_tags">टैग</string>
+    <string name="filter_pinned">पिन</string>
+    <string name="ai_chat_title">मेरी नोटबुक से पूछें</string>
+    <string name="ai_chat_placeholder">अपनी नोटबुक से पूछें…</string>
+    <string name="ai_view_note">नोट देखें</string>
+    <string name="ai_create_summary">सारांश बनाएं</string>
+    <string name="settings_title">सेटिंग्स</string>
+    <string name="settings_appearance_title">रूप और थीम</string>
+    <string name="settings_gemini_title">Gemini AI और मॉडल</string>
+    <string name="settings_language_title">भाषा और क्षेत्र</string>
+    <string name="settings_backup_title">बैकअप और क्लाउड सिंक</string>
+    <string name="settings_security_title">सुरक्षा और ऐप लॉक</string>
+    <string name="settings_organization_title">श्रेणी और टैग प्रबंधक</string>
+    <string name="settings_about_title">परिचय और अपडेट</string>
+    <string name="action_sync_now">अभी सिंक करें</string>
+    <string name="action_back">वापस</string>
+    <string name="action_cancel">रद्द करें</string>
+    <string name="action_delete">हटाएं</string>
+    <string name="splash_tagline">NoteAI — डिजिटल नोटबुक</string>
+</resources>

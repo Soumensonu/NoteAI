@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">NoteAI</string>
+    <string name="nav_home">முகப்பு</string>
+    <string name="nav_notebooks">குறிப்பேடுகள்</string>
+    <string name="nav_ai_chat">AI அரட்டை</string>
+    <string name="nav_settings">அமைப்புகள்</string>
+    <string name="home_subtitle">டிஜிட்டல் குறிப்பேடு</string>
+    <string name="home_search_hint">குறிப்புகள், வகைகள், AI தேடுக…</string>
+    <string name="home_pinned_section">பின் செய்யப்பட்டவை</string>
+    <string name="home_categories_section">வகைகள் மற்றும் குறிப்பேடுகள்</string>
+    <string name="home_uncategorized_section">வகைப்படுத்தப்படாதவை</string>
+    <string name="filter_all">அனைத்தும்</string>
+    <string name="filter_notes">குறிப்புகள்</string>
+    <string name="filter_categories">வகைகள்</string>
+    <string name="filter_tags">குறிச்சொற்கள்</string>
+    <string name="filter_pinned">பின்</string>
+    <string name="ai_chat_title">என் குறிப்பேட்டிடம் கேளுங்கள்</string>
+    <string name="ai_chat_placeholder">உங்கள் குறிப்பேட்டிடம் கேளுங்கள்…</string>
+    <string name="ai_view_note">குறிப்பைப் பார்</string>
+    <string name="ai_create_summary">சுருக்கம் உருவாக்கு</string>
+    <string name="settings_title">அமைப்புகள்</string>
+    <string name="settings_appearance_title">தோற்றம் மற்றும் தீம்</string>
+    <string name="settings_gemini_title">Gemini AI மற்றும் மாதிரிகள்</string>
+    <string name="settings_language_title">மொழி மற்றும் பகுதி</string>
+    <string name="settings_backup_title">காப்புப்பிரதி மற்றும் ஒத்திசைவு</string>
+    <string name="settings_security_title">பாதுகாப்பு மற்றும் ஆப் பூட்டு</string>
+    <string name="settings_organization_title">வகை மற்றும் டேக் நிர்வாகம்</string>
+    <string name="settings_about_title">பற்றி மற்றும் புதுப்பிப்புகள்</string>
+    <string name="action_sync_now">இப்போது ஒத்திசை</string>
+    <string name="action_back">பின்</string>
+    <string name="action_cancel">ரத்து</string>
+    <string name="action_delete">நீக்கு</string>
+    <string name="splash_tagline">NoteAI — டிஜிட்டல் குறிப்பேடு</string>
+</resources>

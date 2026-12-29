@@ -1,0 +1,100 @@
+<resources>
+    <string name="app_name">NoteAI</string>
+
+    <!-- Navigation & Home -->
+    <string name="nav_home">Home</string>
+    <string name="nav_notebooks">Notebooks</string>
+    <string name="nav_ai_chat">AI Chat</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="home_subtitle">Digital Notebook</string>
+    <string name="home_search_hint">Search notes, categories, AI…</string>
+    <string name="home_new_note">New note</string>
+    <string name="home_empty_title">Your desk is clear</string>
+    <string name="home_empty_body">Organize notes in nested folders, pin favorites, link ideas, and sketch with low-latency ink.</string>
+    <string name="home_empty_cta">Create note or category</string>
+    <string name="home_pinned_section">Pinned</string>
+    <string name="home_categories_section">Categories &amp; Notebooks</string>
+    <string name="home_uncategorized_section">Uncategorized</string>
+    <string name="home_recent_section">All Notes</string>
+    <string name="home_delete_title">Delete note?</string>
+    <string name="home_delete_body">\"%1$s\" and its vector ink pages will be removed from this device.</string>
+    <string name="home_no_search_matches">No matching results</string>
+    <string name="home_no_search_body">Try another keyword across titles, categories, tags, or OCR text.</string>
+
+    <!-- Filters -->
+    <string name="filter_all">All</string>
+    <string name="filter_notes">Notes</string>
+    <string name="filter_categories">Categories</string>
+    <string name="filter_tags">Tags</string>
+    <string name="filter_pinned">Pinned</string>
+
+    <!-- AI Chat -->
+    <string name="ai_chat_title">Ask My Notebook</string>
+    <string name="ai_chat_all_notes">All Notes (%1$d)</string>
+    <string name="ai_chat_placeholder">Ask your notebook…</string>
+    <string name="ai_view_note">View Note</string>
+    <string name="ai_create_summary">Create Summary</string>
+
+    <!-- Settings Hub -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance_title">Appearance &amp; Theme</string>
+    <string name="settings_gemini_title">Gemini AI &amp; Models</string>
+    <string name="settings_language_title">Language &amp; Region</string>
+    <string name="settings_backup_title">Backup &amp; Cloud Sync</string>
+    <string name="settings_security_title">Security &amp; App Lock</string>
+    <string name="settings_organization_title">Organization Managers</string>
+    <string name="settings_about_title">About &amp; Updates</string>
+
+    <!-- Actions -->
+    <string name="action_create">Create</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_back">Back</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="action_clear_page">Clear page</string>
+    <string name="action_paper_style">Paper template</string>
+    <string name="action_ai_assistant">AI Assistant</string>
+    <string name="action_pin">Pin note</string>
+    <string name="action_unpin">Unpin note</string>
+    <string name="action_more_options">More options</string>
+    <string name="action_add_color">Add custom color</string>
+    <string name="action_save_color">Save color</string>
+    <string name="action_sync_now">Sync Now</string>
+    <string name="action_close">Close</string>
+
+    <!-- Create Note Dialog -->
+    <string name="create_note_title">New Notebook Page</string>
+    <string name="create_note_label">Title</string>
+    <string name="create_note_placeholder">Untitled Note</string>
+    <string name="create_note_template_label">Paper Style</string>
+
+    <!-- Canvas Screen -->
+    <string name="canvas_clear_title">Clear this page?</string>
+    <string name="canvas_clear_body">You can still use Undo to bring your strokes back.</string>
+    <string name="canvas_clear_confirm">Clear</string>
+    <string name="canvas_saving">Saving…</string>
+    <string name="canvas_saved">Saved</string>
+    <string name="canvas_eraser_active">Eraser active — drag across strokes to remove</string>
+    <string name="canvas_tool_eraser">Eraser</string>
+    <string name="canvas_brush_size">Stroke size</string>
+    <string name="canvas_custom_color_title">Save Favorite Color</string>
+    <string name="canvas_stroke_count">%1$d strokes</string>
+    <string name="canvas_empty_hint">Write or sketch anywhere on the page</string>
+
+    <!-- AI Assistant Sheet -->
+    <string name="ai_sheet_title">NoteAI Assistant</string>
+    <string name="ai_sheet_subtitle">Powered by Gemini AI</string>
+    <string name="ai_prompt_placeholder">Ask about this page…</string>
+    <string name="ai_chip_ocr">OCR</string>
+    <string name="ai_chip_summarize">Summarize</string>
+    <string name="ai_chip_ask">Ask AI</string>
+    <string name="ai_send">Run</string>
+    <string name="ai_preview_badge">AI</string>
+    <string name="ai_thinking">Analyzing page…</string>
+    <string name="ai_status_note">Your notes stay private on this device and are sent securely over HTTPS only when you run an AI action.</string>
+
+    <!-- Splash -->
+    <string name="splash_tagline">NoteAI — Digital Notebook</string>
+</resources>

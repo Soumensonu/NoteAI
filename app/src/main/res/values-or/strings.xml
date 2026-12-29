@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">NoteAI</string>
+    <string name="nav_home">ହୋମ୍</string>
+    <string name="nav_notebooks">ନୋଟବୁକ୍</string>
+    <string name="nav_ai_chat">AI ଚାଟ୍</string>
+    <string name="nav_settings">ସେଟିଂସ୍</string>
+    <string name="home_subtitle">ଡିଜିଟାଲ୍ ନୋଟବୁକ୍</string>
+    <string name="home_search_hint">ନୋଟ୍, ବର୍ଗ, AI ଖୋଜନ୍ତୁ…</string>
+    <string name="home_pinned_section">ପିନ୍ ହୋଇଥିବା</string>
+    <string name="home_categories_section">ବର୍ଗ ଏବଂ ନୋଟବୁକ୍</string>
+    <string name="home_uncategorized_section">ଅବର୍ଗୀକୃତ</string>
+    <string name="filter_all">ସମସ୍ତ</string>
+    <string name="filter_notes">ନୋଟ୍</string>
+    <string name="filter_categories">ବର୍ଗ</string>
+    <string name="filter_tags">ଟ୍ୟାଗ୍</string>
+    <string name="filter_pinned">ପିନ୍</string>
+    <string name="ai_chat_title">ମୋ ନୋଟବୁକ୍ କୁ ପଚାରନ୍ତୁ</string>
+    <string name="ai_chat_placeholder">ଆପଣଙ୍କ ନୋଟବୁକ୍ କୁ ପଚାରନ୍ତୁ…</string>
+    <string name="ai_view_note">ନୋଟ୍ ଦେଖନ୍ତୁ</string>
+    <string name="ai_create_summary">ସାରାଂଶ ତିଆରି କରନ୍ତୁ</string>
+    <string name="settings_title">ସେଟିଂସ୍</string>
+    <string name="settings_appearance_title">ରୂପ ଏବଂ ଥିମ୍</string>
+    <string name="settings_gemini_title">Gemini AI ଏବଂ ମଡେଲ୍</string>
+    <string name="settings_language_title">ଭାଷା ଏବଂ ଅଞ୍ଚଳ</string>
+    <string name="settings_backup_title">ବ୍ୟାକଅପ୍ ଏବଂ କ୍ଲାଉଡ୍ ସିଙ୍କ୍</string>
+    <string name="settings_security_title">ସୁରକ୍ଷା ଏବଂ ଆପ୍ ଲକ୍</string>
+    <string name="settings_organization_title">ବର୍ଗ ଏବଂ ଟ୍ୟାଗ୍ ପରିଚାଳକ</string>
+    <string name="settings_about_title">ବିଷୟରେ ଏବଂ ଅପଡେଟ୍</string>
+    <string name="action_sync_now">ଏବେ ସିଙ୍କ୍ କରନ୍ତୁ</string>
+    <string name="action_back">ପଛକୁ</string>
+    <string name="action_cancel">ବାତିଲ୍</string>
+    <string name="action_delete">ଲିଭାନ୍ତୁ</string>
+    <string name="splash_tagline">NoteAI — ଡିଜିଟାଲ୍ ନୋଟବୁକ୍</string>
+</resources>

@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">NoteAI</string>
+    <string name="nav_home">హోమ్</string>
+    <string name="nav_notebooks">నోట్‌బుక్‌లు</string>
+    <string name="nav_ai_chat">AI చాట్</string>
+    <string name="nav_settings">సెట్టింగ్‌లు</string>
+    <string name="home_subtitle">డిజిటల్ నోట్‌బుక్</string>
+    <string name="home_search_hint">నోట్లు, వర్గాలు, AI వెతకండి…</string>
+    <string name="home_pinned_section">పిన్ చేసినవి</string>
+    <string name="home_categories_section">వర్గాలు మరియు నోట్‌బుక్‌లు</string>
+    <string name="home_uncategorized_section">వర్గీకరించనివి</string>
+    <string name="filter_all">అన్నీ</string>
+    <string name="filter_notes">నోట్లు</string>
+    <string name="filter_categories">వర్గాలు</string>
+    <string name="filter_tags">ట్యాగ్‌లు</string>
+    <string name="filter_pinned">పిన్</string>
+    <string name="ai_chat_title">నా నోట్‌బుక్‌ని అడగండి</string>
+    <string name="ai_chat_placeholder">మీ నోట్‌బుక్‌ని అడగండి…</string>
+    <string name="ai_view_note">నోట్ చూడండి</string>
+    <string name="ai_create_summary">సారాంశం రూపొందించు</string>
+    <string name="settings_title">సెట్టింగ్‌లు</string>
+    <string name="settings_appearance_title">రూపం &amp; థీమ్</string>
+    <string name="settings_gemini_title">Gemini AI &amp; మోడళ్లు</string>
+    <string name="settings_language_title">భాష &amp; ప్రాంతం</string>
+    <string name="settings_backup_title">బ్యాకప్ &amp; క్లౌడ్ సింక్</string>
+    <string name="settings_security_title">భద్రత &amp; యాప్ లాక్</string>
+    <string name="settings_organization_title">వర్గాలు &amp; ట్యాగ్ నిర్వాహకులు</string>
+    <string name="settings_about_title">గురించి &amp; అప్‌డేట్‌లు</string>
+    <string name="action_sync_now">ఇప్పుడు సింక్ చేయండి</string>
+    <string name="action_back">వెనుకకు</string>
+    <string name="action_cancel">రద్దు</string>
+    <string name="action_delete">తొలగించు</string>
+    <string name="splash_tagline">NoteAI — డిజిటల్ నోట్‌బుక్</string>
+</resources>

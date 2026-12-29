@@ -1,0 +1,316 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+  entities = [
+    CategoryEntity::class,
+    NoteEntity::class,
+    NotePageEntity::class,
+    TagEntity::class,
+    NoteTagCrossRef::class,
+    NoteLinkEntity::class,
+    AiChatMessageEntity::class,
+    NoteTapeEntity::class,
+    NoteAudioEntity::class,
+  ],
+  version = 4,
+  exportSchema = false,
+)
+abstract class AppDatabase : RoomDatabase() {
+  abstract fun noteDao(): NoteDao
+  abstract fun categoryDao(): CategoryDao
+  abstract fun tagDao(): TagDao
+  abstract fun noteLinkDao(): NoteLinkDao
+  abstract fun aiChatDao(): AiChatDao
+  abstract fun noteTapeDao(): NoteTapeDao
+  abstract fun noteAudioDao(): NoteAudioDao
+
+  companion object {
+    private const val DATABASE_NAME = "noteai_local.db"
+
+    /**
+     * Non-destructive migration from Room v1 to v2.
+     *
+     * Safely preserves all existing Group 1 notes and binary vector ink pages while:
+     * 1. Creating `categories`, `tags`, `note_tag_cross_ref`, and `note_links` tables.
+     * 2. Rebuilding `notes` to convert `category_id` from nullable TEXT to nullable INTEGER FK
+     *    referencing `categories(id)` ON DELETE SET NULL, and adding `cover_color`, `pin_order`,
+     *    `ocr_text`, and `audio_path`.
+     * 3. Copying `note_pages` into a staging table BEFORE dropping `notes` so FK cascades never
+     *    wipe user strokes, then adding `background_pdf_page` and `ai_summary`.
+     */
+    val MIGRATION_1_2: Migration =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          // 1. Create categories table
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `categories` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `parent_id` INTEGER,
+              `name` TEXT NOT NULL,
+              `color_hex` TEXT NOT NULL,
+              `icon` TEXT NOT NULL,
+              `is_pinned` INTEGER NOT NULL,
+              `pin_order` INTEGER NOT NULL,
+              `created_at` INTEGER NOT NULL,
+              FOREIGN KEY(`parent_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_categories_parent_id` ON `categories` (`parent_id`)"
+          )
+
+          // 2. Stage existing note_pages into new schema BEFORE modifying notes (prevents CASCADE delete)
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `note_pages_new` (
+              `id` TEXT NOT NULL,
+              `note_id` TEXT NOT NULL,
+              `page_index` INTEGER NOT NULL,
+              `ink_batch_blob` BLOB NOT NULL,
+              `brush_meta_json` TEXT NOT NULL,
+              `background_pdf_page` INTEGER,
+              `ai_summary` TEXT NOT NULL,
+              `updated_at` INTEGER NOT NULL,
+              PRIMARY KEY(`id`),
+              FOREIGN KEY(`note_id`) REFERENCES `notes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            INSERT INTO `note_pages_new` (
+              `id`, `note_id`, `page_index`, `ink_batch_blob`, `brush_meta_json`,
+              `background_pdf_page`, `ai_summary`, `updated_at`
+            )
+            SELECT
+              `id`, `note_id`, `page_index`, `ink_batch_blob`, `brush_meta_json`,
+              NULL, '', `updated_at`
+            FROM `note_pages`
+            """.trimIndent()
+          )
+          db.execSQL("DROP TABLE `note_pages`")
+
+          // 3. Rebuild notes table preserving every Group 1 row and adding v2 columns
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `notes_new` (
+              `id` TEXT NOT NULL,
+              `title` TEXT NOT NULL,
+              `template_type` TEXT NOT NULL,
+              `category_id` INTEGER,
+              `cover_color` TEXT NOT NULL,
+              `is_pinned` INTEGER NOT NULL,
+              `pin_order` INTEGER NOT NULL,
+              `ocr_text` TEXT NOT NULL,
+              `audio_path` TEXT,
+              `sync_status` TEXT NOT NULL,
+              `created_at` INTEGER NOT NULL,
+              `updated_at` INTEGER NOT NULL,
+              PRIMARY KEY(`id`),
+              FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            INSERT INTO `notes_new` (
+              `id`, `title`, `template_type`, `category_id`, `cover_color`,
+              `is_pinned`, `pin_order`, `ocr_text`, `audio_path`,
+              `sync_status`, `created_at`, `updated_at`
+            )
+            SELECT
+              `id`, `title`, `template_type`, NULL, '#1D3557',
+              `is_pinned`, 0, '', NULL,
+              `sync_status`, `created_at`, `updated_at`
+            FROM `notes`
+            """.trimIndent()
+          )
+          db.execSQL("DROP TABLE `notes`")
+          db.execSQL("ALTER TABLE `notes_new` RENAME TO `notes`")
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_notes_category_id` ON `notes` (`category_id`)"
+          )
+
+          // 4. Restore note_pages table with preserved strokes and recreate its indices
+          db.execSQL("ALTER TABLE `note_pages_new` RENAME TO `note_pages`")
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_note_pages_note_id` ON `note_pages` (`note_id`)"
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_note_pages_note_id_page_index` ON `note_pages` (`note_id`, `page_index`)"
+          )
+
+          // 5. Create tags table & unique name index
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `tags` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `name` TEXT NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_name` ON `tags` (`name`)")
+
+          // 6. Create note_tag_cross_ref table
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `note_tag_cross_ref` (
+              `note_id` TEXT NOT NULL,
+              `tag_id` INTEGER NOT NULL,
+              PRIMARY KEY(`note_id`, `tag_id`),
+              FOREIGN KEY(`note_id`) REFERENCES `notes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+              FOREIGN KEY(`tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_note_tag_cross_ref_note_id` ON `note_tag_cross_ref` (`note_id`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_note_tag_cross_ref_tag_id` ON `note_tag_cross_ref` (`tag_id`)"
+          )
+
+          // 7. Create note_links table for internal links & automatic backlinks
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `note_links` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `source_note_id` TEXT NOT NULL,
+              `target_note_id` TEXT NOT NULL,
+              `label` TEXT NOT NULL,
+              `created_at` INTEGER NOT NULL,
+              FOREIGN KEY(`source_note_id`) REFERENCES `notes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+              FOREIGN KEY(`target_note_id`) REFERENCES `notes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_note_links_source_note_id` ON `note_links` (`source_note_id`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_note_links_target_note_id` ON `note_links` (`target_note_id`)"
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_note_links_source_note_id_target_note_id` ON `note_links` (`source_note_id`, `target_note_id`)"
+          )
+        }
+      }
+
+    /**
+     * Non-destructive migration from Room v2 to v3.
+     * Adds `ai_chat_messages` table with FK to `notes(id)` ON DELETE CASCADE
+     * and preserves all existing Group 1 and Group 2 data untouched.
+     */
+    val MIGRATION_2_3: Migration =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `ai_chat_messages` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `note_id` TEXT,
+              `role` TEXT NOT NULL,
+              `content` TEXT NOT NULL,
+              `model_used` TEXT NOT NULL,
+              `timestamp` INTEGER NOT NULL,
+              FOREIGN KEY(`note_id`) REFERENCES `notes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_ai_chat_messages_note_id` ON `ai_chat_messages` (`note_id`)"
+          )
+        }
+      }
+
+    /**
+     * Non-destructive migration from Room v3 to v4.
+     * Adds `note_tapes`, `note_audio_attachments`, and nullable `notes.pdf_uri_path`
+     * (checked via PRAGMA table_info so it stays safe even if already present).
+     */
+    val MIGRATION_3_4: Migration =
+      object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `note_tapes` (
+              `id` TEXT NOT NULL,
+              `note_id` TEXT NOT NULL,
+              `page_index` INTEGER NOT NULL,
+              `left` REAL NOT NULL,
+              `top` REAL NOT NULL,
+              `right` REAL NOT NULL,
+              `bottom` REAL NOT NULL,
+              `color_hex` TEXT NOT NULL,
+              `is_revealed` INTEGER NOT NULL,
+              `created_at` INTEGER NOT NULL,
+              PRIMARY KEY(`id`),
+              FOREIGN KEY(`note_id`) REFERENCES `notes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_note_tapes_note_id` ON `note_tapes` (`note_id`)"
+          )
+
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `note_audio_attachments` (
+              `id` TEXT NOT NULL,
+              `note_id` TEXT NOT NULL,
+              `file_path` TEXT NOT NULL,
+              `duration_ms` INTEGER NOT NULL,
+              `transcript` TEXT NOT NULL,
+              `created_at` INTEGER NOT NULL,
+              PRIMARY KEY(`id`),
+              FOREIGN KEY(`note_id`) REFERENCES `notes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_note_audio_attachments_note_id` ON `note_audio_attachments` (`note_id`)"
+          )
+
+          var hasPdfColumn = false
+          db.query("PRAGMA table_info(`notes`)").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+              if (nameIdx >= 0 && cursor.getString(nameIdx) == "pdf_uri_path") {
+                hasPdfColumn = true
+                break
+              }
+            }
+          }
+          if (!hasPdfColumn) {
+            db.execSQL("ALTER TABLE `notes` ADD COLUMN `pdf_uri_path` TEXT DEFAULT NULL")
+          }
+        }
+      }
+
+    @Volatile private var instance: AppDatabase? = null
+
+    fun getInstance(context: Context): AppDatabase {
+      return instance
+        ?: synchronized(this) {
+          instance
+            ?: Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                DATABASE_NAME,
+              )
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+              .build()
+              .also { instance = it }
+        }
+    }
+  }
+}

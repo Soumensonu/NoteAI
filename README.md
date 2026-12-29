@@ -1,11 +1,115 @@
-<div align="center">
+# NoteAI — Digital Notebook
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+NoteAI is a tactile, offline-first AI Digital Notebook for Android built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, and the official **Jetpack Ink API (`androidx.ink`)**.
 
-  <h1>Built with AI Studio</h2>
+---
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Features (Groups 1–5)
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+### Group 1 — Low-Latency Drawing Engine
+- Two-phase Wet/Dry ink canvas powered by `androidx.ink` (`1.0.0`) with motion prediction.
+- 5 stock brushes (Pressure Pen, Marker, Highlighter, Pencil, Calligraphy), custom favorite ink colors, stroke size slider, whole-stroke eraser, Undo/Redo, and persistent `StrokeInputBatch` storage.
+- Paper templates: Blank, Ruled, Grid, and Dot Grid.
 
-</div>
+### Group 2 — Deep Organization & Search
+- Unlimited nested categories (folders → subcategories → child folders) with colors, icons, pinning, move, and deletion impact warnings.
+- Cross-category tags, note-to-note links & backlinks, and real-time search with filter pills (`All`, `Notes`, `Categories`, `Tags`, `Pinned`).
+- 4-tab navigation (`Home`, `Notebooks`, `AI Chat`, `Settings`) with step-by-step back navigation.
+
+### Group 3 — Live Gemini AI Integration
+- Encrypted Gemini API key storage using **Android Keystore (AES-256-GCM)** over HTTPS.
+- Dynamic model selection, connection test, token usage tracking, and response language control.
+- Handwriting **OCR**, **Summarize & Checklist Extraction**, **Auto-Tag/Category**, per-note Ask AI, and persistent **Ask My Notebook** chat grounded across your notes.
+
+### Group 4 — Active Recall, PDF, Audio, App Lock & Local Backups
+- **Active Recall Tape Tool**: draw peelable study strips in 4 preset colors, tap to reveal/hide, long-press to delete, or reveal/hide all.
+- **PDF Import, Annotation & Vector Export**: SAF picker import, `PdfRenderer` background under ink, multi-page navigation, and `PdfDocument` vector export with optional tape toggles.
+- **Audio Notes**: M4A/AAC recording with pause/resume/playback, Gemini transcription, and append to searchable note text.
+- **App Lock**: optional 4- or 6-digit PIN stored as a stretched salted SHA-256 hash + optional BiometricPrompt unlock (30-second background lock timeout).
+- **Local ZIP Backup & Restore**: portable archive containing notes, vector ink blobs, folders, tags, links, tapes, AI chats, imported PDFs, and audio clips. API keys and PIN hashes are never included.
+
+### Group 5 — Premium Glass UI, Theme Studio, Fonts, Indian Languages & Cloud Ready
+- **Layered 3D Glass UI**: atmospheric gradient backgrounds, translucent glass surfaces with specular top-edge borders, physical mini-notebook pinned cards with left spines, textured 2-column notebook covers, glowing AI chat header, and frosted composer.
+- **Theme Studio (Light + Dark + System)**:
+  1. *Midnight Glass*
+  2. *Warm Ivory Paper*
+  3. *Sage Mist*
+  4. *Royal Espresso*
+- **Font Gallery (bundled locally in `res/font/` for fast offline rendering)**:
+  - Modern Sans (`Inter`)
+  - Classic Editorial Serif (`Playfair Display`)
+  - Handwriting / Journal (`Caveat`)
+  - Clean Monospace (`JetBrains Mono`)
+  - Indic Script Friendly (`Noto Sans Devanagari` & `Noto Sans Bengali`)
+- **Indian Regional Languages (Default: English)**:
+  - English (Default), हिन्दी (Hindi), বাংলা (Bengali), தமிழ் (Tamil), తెలుగు (Telugu), ಕನ್ನಡ (Kannada), മലയാളം (Malayalam), मराठी (Marathi), ગુજરાતી (Gujarati), ਪੰਜਾਬੀ (Punjabi), ଓଡ଼ିଆ (Odia), অসমীয়া (Assamese), and اردو (Urdu — full RTL support).
+  - Instant runtime switching via `AppCompatDelegate.setApplicationLocales` and `res/xml/locales_config.xml`.
+- **Folder-Style Settings Hub**: clean categorized entry cards routing to dedicated animated sub-pages (*Appearance & Theme*, *Gemini AI & Models*, *Language & Region*, *Backup & Cloud Sync*, *Security & App Lock*, *Organization Managers*, *About & Updates*).
+- **Custom Adaptive App Icon & Animated Splash Screen**: gold-and-indigo fountain pen nib over a folded notebook page with sparkles + `androidx.core:core-splashscreen` transition overlay.
+
+---
+
+## Security & Privacy Safeguards
+- **No hardcoded secrets**: Gemini API keys are entered by the user and encrypted locally with Android Keystore AES-256-GCM.
+- **Hardened App Lock**: PINs are hashed using `SecureRandom` salt + 1,000 SHA-256 stretching rounds + constant-time `MessageDigest.isEqual`.
+- **Safe ZIP Restore**: canonical path validation prevents Zip Slip path traversal; manifests and assets enforce size limits; restores run inside a single atomic transaction after user confirmation.
+- **Zero legacy storage permissions**: all imports, exports, and shares use SAF (`OpenDocument`/`CreateDocument`) and `FileProvider`.
+- **Credential-free cloud/local backups**: API keys and PIN hashes are strictly excluded from backup archives and sync payloads.
+
+---
+
+## Google Drive Cloud Sync Setup (`drive.appdata`)
+
+NoteAI includes `data/sync/GoogleDriveSyncManager.kt`, which reuses the exact credential-free ZIP archive generated by `NoteAiBackupManager`.
+
+To enable live cloud sync in your own fork:
+1. Open **Google Cloud Console** and create or select a project.
+2. Enable the **Google Drive API**.
+3. Configure the **OAuth consent screen** and add the narrow scope:
+   ```
+   https://www.googleapis.com/auth/drive.appdata
+   ```
+4. Create an **Android OAuth 2.0 Client ID** matching your `applicationId` (`com.aistudio.noteai.kqvrmx` or your custom ID) and release/debug SHA-1 signing certificate.
+5. Pass your Client ID into `GoogleDriveSyncManager` via build configuration / Secrets and wire the `appDataFolder` REST v3 multipart upload & download inside `syncNow()`.
+
+---
+
+## GitHub Releases OTA Update Checker & CI Build
+
+`data/update/GitHubUpdateChecker.kt` compares the latest GitHub Release tag (`vX.Y.Z`) against `BuildConfig.VERSION_NAME` over HTTPS and lets the user open the release page directly (never silently executing downloaded code).
+
+### 1. Configure your repository
+Set `DEFAULT_REPO_OWNER` and `DEFAULT_REPO_NAME` inside `GitHubUpdateChecker.kt` (or inject them via `BuildConfig`).
+
+### 2. Sample GitHub Actions Workflow (`.github/workflows/release.yml`)
+```yaml
+name: Build Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build Debug/Release APK
+        run: ./gradlew assembleRelease
+      - name: Upload Release Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: app/build/outputs/apk/release/*.apk
+```
+*(Store your upload keystore, `STORE_PASSWORD`, `KEY_PASSWORD`, and `KEYSTORE_PATH` inside GitHub Repository Secrets — never commit keystores or passwords.)*
+
+---
+
+## Building Locally
+- Open the project in Android Studio (JDK 17, `minSdk = 26`, `compileSdk = 37`).
+- Run `./gradlew :app:assembleDebug` to build and install.

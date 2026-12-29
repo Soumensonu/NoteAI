@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">NoteAI</string>
+    <string name="nav_home">ಮುಖಪುಟ</string>
+    <string name="nav_notebooks">ನೋಟ್‌ಬುಕ್‌ಗಳು</string>
+    <string name="nav_ai_chat">AI ಚಾಟ್</string>
+    <string name="nav_settings">ಸೆಟ್ಟಿಂಗ್‌ಗಳು</string>
+    <string name="home_subtitle">ಡಿಜಿಟಲ್ ನೋಟ್‌ಬುಕ್</string>
+    <string name="home_search_hint">ಟಿಪ್ಪಣಿಗಳು, ವರ್ಗಗಳು, AI ಹುಡುಕಿ…</string>
+    <string name="home_pinned_section">ಪಿನ್ ಮಾಡಲಾದವು</string>
+    <string name="home_categories_section">ವರ್ಗಗಳು ಮತ್ತು ನೋಟ್‌ಬುಕ್‌ಗಳು</string>
+    <string name="home_uncategorized_section">ವರ್ಗೀಕರಿಸದವು</string>
+    <string name="filter_all">ಎಲ್ಲಾ</string>
+    <string name="filter_notes">ಟಿಪ್ಪಣಿಗಳು</string>
+    <string name="filter_categories">ವರ್ಗಗಳು</string>
+    <string name="filter_tags">ಟ್ಯಾಗ್‌ಗಳು</string>
+    <string name="filter_pinned">ಪಿನ್</string>
+    <string name="ai_chat_title">ನನ್ನ ನೋಟ್‌ಬುಕ್‌ಗೆ ಕೇಳಿ</string>
+    <string name="ai_chat_placeholder">ನಿಮ್ಮ ನೋಟ್‌ಬುಕ್‌ಗೆ ಕೇಳಿ…</string>
+    <string name="ai_view_note">ಟಿಪ್ಪಣಿ ನೋಡಿ</string>
+    <string name="ai_create_summary">ಸಾರಾಂಶ ರಚಿಸಿ</string>
+    <string name="settings_title">ಸೆಟ್ಟಿಂಗ್‌ಗಳು</string>
+    <string name="settings_appearance_title">ನೋಟ ಮತ್ತು ಥೀಮ್</string>
+    <string name="settings_gemini_title">Gemini AI ಮತ್ತು ಮಾದರಿಗಳು</string>
+    <string name="settings_language_title">ಭಾಷೆ ಮತ್ತು ಪ್ರದೇಶ</string>
+    <string name="settings_backup_title">ಬ್ಯಾಕಪ್ ಮತ್ತು ಕ್ಲೌಡ್ ಸಿಂಕ್</string>
+    <string name="settings_security_title">ಭದ್ರತೆ ಮತ್ತು ಆಪ್ ಲಾಕ್</string>
+    <string name="settings_organization_title">ವರ್ಗ ಮತ್ತು ಟ್ಯಾಗ್ ನಿರ್ವಾಹಕ</string>
+    <string name="settings_about_title">ಕುರಿತು ಮತ್ತು ನವೀಕರಣಗಳು</string>
+    <string name="action_sync_now">ಈಗ ಸಿಂಕ್ ಮಾಡಿ</string>
+    <string name="action_back">ಹಿಂದಕ್ಕೆ</string>
+    <string name="action_cancel">ರದ್ದು</string>
+    <string name="action_delete">ಅಳಿಸಿ</string>
+    <string name="splash_tagline">NoteAI — ಡಿಜಿಟಲ್ ನೋಟ್‌ಬುಕ್</string>
+</resources>

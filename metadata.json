@@ -1,0 +1,6 @@
+{
+  "name": "NoteAI",
+  "description": "Personal AI digital notebook with low-latency Jetpack Ink drawing, vector stroke storage, and cloud-ready sync architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
