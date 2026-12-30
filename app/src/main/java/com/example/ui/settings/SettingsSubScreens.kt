@@ -42,7 +42,9 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -690,69 +692,157 @@ internal fun GeminiAiSubScreen(
   }
 }
 
-// ---- 3. Language & Region ----
+// ---- 3. Language & Region (English + 22 Eighth Schedule Indian Languages) ----
 @Composable
 internal fun LanguageSubScreen(
   selectedLanguageCode: String,
   onSelectLanguage: (AppLanguage) -> Unit,
   onBack: () -> Unit,
 ) {
+  val visuals = com.example.ui.theme.LocalNoteAiVisuals.current
+  var query by remember { mutableStateOf("") }
+  val filteredLanguages =
+    remember(query) {
+      val q = query.trim().lowercase()
+      if (q.isEmpty()) AppLanguage.entries
+      else AppLanguage.entries.filter { lang ->
+        lang.nativeName.lowercase().contains(q) ||
+          lang.englishName.lowercase().contains(q) ||
+          lang.code.lowercase().contains(q)
+      }
+    }
+  val cyan = Color(0xFF22D3EE)
+  val violet = Color(0xFF8B5CF6)
+
   SettingsSubPageScaffold(
     title = stringResource(R.string.settings_language_title),
     onBack = onBack,
   ) {
     item(key = "lang_hint") {
-      Text(
-        text = "English is the default language. Select any Indian regional language to update the app interface immediately (Urdu enables right-to-left layout).",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-
-    item(key = "lang_list") {
-      SettingsGlassCard(title = "App Display Language") {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          AppLanguage.entries.forEachIndexed { idx, lang ->
-            val selected = selectedLanguageCode.equals(lang.code, ignoreCase = true)
-            Row(
-              modifier =
-                Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(14.dp))
-                  .background(
-                    if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    else Color.Transparent
-                  )
-                  .clickable { onSelectLanguage(lang) }
-                  .padding(horizontal = 12.dp, vertical = 12.dp)
-                  .testTag("app_language_row_${lang.code}"),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = lang.nativeName,
-                  style = MaterialTheme.typography.titleSmall,
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                  text =
-                    if (lang.isRtl) "${lang.englishName} • RTL"
-                    else lang.englishName,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-              if (selected) {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text = stringResource(R.string.lang_picker_hint),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          placeholder = { Text(stringResource(R.string.lang_search_hint)) },
+          leadingIcon = {
+            Icon(
+              imageVector = Icons.Rounded.Search,
+              contentDescription = null,
+              tint = if (visuals.isDark) cyan else MaterialTheme.colorScheme.primary,
+            )
+          },
+          trailingIcon = {
+            if (query.isNotEmpty()) {
+              IconButton(onClick = { query = "" }) {
                 Icon(
-                  imageVector = Icons.Rounded.Check,
-                  contentDescription = "Selected",
-                  tint = MaterialTheme.colorScheme.primary,
+                  imageVector = Icons.Rounded.Close,
+                  contentDescription = stringResource(R.string.action_cancel),
                 )
               }
             }
-            if (idx != AppLanguage.entries.lastIndex) {
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.fillMaxWidth().testTag("language_search_input"),
+        )
+      }
+    }
+
+    item(key = "lang_list") {
+      SettingsGlassCard(
+        title = "${stringResource(R.string.lang_picker_title)} (${filteredLanguages.size})",
+      ) {
+        if (filteredLanguages.isEmpty()) {
+          Text(
+            text = stringResource(R.string.lang_no_matches, query.trim()),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 12.dp),
+          )
+        } else {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            filteredLanguages.forEachIndexed { idx, lang ->
+              val selected = selectedLanguageCode.equals(lang.code, ignoreCase = true)
+              Surface(
+                modifier =
+                  Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onSelectLanguage(lang) }
+                    .testTag("app_language_row_${lang.code}"),
+                shape = RoundedCornerShape(14.dp),
+                color =
+                  if (selected) {
+                    if (visuals.isDark) Color(0xFF152946)
+                    else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                  } else {
+                    Color.Transparent
+                  },
+                border =
+                  if (selected) {
+                    BorderStroke(
+                      1.2.dp,
+                      if (visuals.isDark) Brush.horizontalGradient(listOf(cyan, violet))
+                      else Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary)),
+                    )
+                  } else {
+                    null
+                  },
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Text(
+                        text = lang.displayPair,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                      )
+                      if (lang.isRtl) {
+                        Surface(
+                          shape = RoundedCornerShape(50),
+                          color = if (visuals.isDark) cyan.copy(alpha = 0.16f) else MaterialTheme.colorScheme.secondaryContainer,
+                          border = BorderStroke(0.8.dp, if (visuals.isDark) cyan.copy(alpha = 0.45f) else MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                        ) {
+                          Text(
+                            text = stringResource(R.string.lang_rtl_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (visuals.isDark) Color(0xFF67E8F9) else MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                          )
+                        }
+                      }
+                    }
+                    Text(
+                      text = "${lang.code} • ${lang.speechLocale}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  if (selected) {
+                    Icon(
+                      imageVector = Icons.Rounded.Check,
+                      contentDescription = "Selected",
+                      tint = if (visuals.isDark) cyan else MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                }
+              }
+              if (idx != filteredLanguages.lastIndex) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+              }
             }
           }
         }
@@ -1117,9 +1207,9 @@ internal fun OrganizationSubScreen(
     onBack = onBack,
   ) {
     item(key = "org_categories") {
-      SettingsGlassCard(title = "Categories (${categories.size})") {
+      SettingsGlassCard(title = "Folders (${categories.size})") {
         if (categories.isEmpty()) {
-          Text("No categories created yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text("No folders created yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             categories.forEachIndexed { idx, cat ->
@@ -1134,7 +1224,7 @@ internal fun OrganizationSubScreen(
                   boxSize = 32.dp,
                   cornerRadius = 9.dp,
                 )
-                Text(cat.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(cat.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                 IconButton(onClick = { onEditCategory(cat) }) {
                   Icon(Icons.Outlined.Edit, contentDescription = "Edit ${cat.name}", modifier = Modifier.size(18.dp))
                 }
@@ -1150,7 +1240,7 @@ internal fun OrganizationSubScreen(
         }
         TextButton(onClick = onCreateCategory) {
           Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-          Text(" Add category")
+          Text(" Add folder")
         }
       }
     }

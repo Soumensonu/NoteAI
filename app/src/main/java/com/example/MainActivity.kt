@@ -4,6 +4,7 @@ import android.app.Activity
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -63,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,11 +81,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -146,7 +150,10 @@ import kotlinx.serialization.Serializable
 data object WorkspaceRoute
 
 @Serializable
-data class DrawingCanvasRoute(val noteId: String)
+data class DrawingCanvasRoute(
+  val noteId: String,
+  val startInEditMode: Boolean = false,
+)
 
 private enum class MainTab(@StringRes val labelRes: Int) {
   HOME(R.string.nav_home),
@@ -216,6 +223,21 @@ class MainActivity : AppCompatActivity() {
           AppThemeMode.DARK -> true
         }
 
+      val view = LocalView.current
+      SideEffect {
+        enableEdgeToEdge(
+          statusBarStyle =
+            if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+          navigationBarStyle =
+            if (darkTheme) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        )
+        val insetsController = WindowCompat.getInsetsController(window, view)
+        insetsController.isAppearanceLightStatusBars = !darkTheme
+        insetsController.isAppearanceLightNavigationBars = !darkTheme
+      }
+
       NoteAiTheme(
         darkTheme = darkTheme,
         themePreset = themePreset,
@@ -223,7 +245,16 @@ class MainActivity : AppCompatActivity() {
         textScale = uiTextScale,
         languageCode = appLanguageCode,
       ) {
-        CompositionLocalProvider(LocalTextureStore provides appContainer.textureBitmapStore) {
+        val resolvedLayoutDirection =
+          if (com.example.data.model.AppLanguage.fromCode(appLanguageCode).isRtl) {
+            androidx.compose.ui.unit.LayoutDirection.Rtl
+          } else {
+            androidx.compose.ui.unit.LayoutDirection.Ltr
+          }
+        CompositionLocalProvider(
+          LocalTextureStore provides appContainer.textureBitmapStore,
+          androidx.compose.ui.platform.LocalLayoutDirection provides resolvedLayoutDirection,
+        ) {
           val navController = rememberNavController()
           val initialOpenStickyBoard = remember {
             intent?.getBooleanExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_BOARD, false) == true
@@ -271,7 +302,10 @@ class MainActivity : AppCompatActivity() {
                   initialOpenStickyBoard = initialOpenStickyBoard,
                   initialOpenStickyId = initialOpenStickyId,
                   onOpenNote = { noteId ->
-                    navController.navigate(DrawingCanvasRoute(noteId = noteId))
+                    navController.navigate(DrawingCanvasRoute(noteId = noteId, startInEditMode = false))
+                  },
+                  onOpenNewNote = { noteId ->
+                    navController.navigate(DrawingCanvasRoute(noteId = noteId, startInEditMode = true))
                   },
                   onExitApp = { finish() },
                 )
@@ -289,13 +323,14 @@ class MainActivity : AppCompatActivity() {
                         preferencesRepository = appContainer.preferencesRepository,
                         geminiAiService = appContainer.geminiAiService,
                         textureBitmapStore = appContainer.textureBitmapStore,
+                        startInEditMode = route.startInEditMode,
                       ),
                   )
                 DrawingCanvasScreen(
                   viewModel = drawingViewModel,
                   onNavigateBack = { navController.popBackStack() },
                   onNavigateToNote = { linkedNoteId ->
-                    navController.navigate(DrawingCanvasRoute(noteId = linkedNoteId))
+                    navController.navigate(DrawingCanvasRoute(noteId = linkedNoteId, startInEditMode = false))
                   },
                 )
               }
@@ -327,6 +362,7 @@ private fun WorkspaceShellScreen(
   initialOpenStickyBoard: Boolean = false,
   initialOpenStickyId: String? = null,
   onOpenNote: (String) -> Unit,
+  onOpenNewNote: (String) -> Unit = onOpenNote,
   onExitApp: () -> Unit,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -412,7 +448,7 @@ private fun WorkspaceShellScreen(
               title = displayTitle,
               pdfAbsolutePath = importedFile.absolutePath,
               categoryId = selectedCategoryId,
-              onCreated = onOpenNote,
+              onCreated = onOpenNewNote,
             )
           } else {
             snackbarHostState.showSnackbar("Could not import the selected PDF.")
@@ -676,7 +712,7 @@ private fun WorkspaceShellScreen(
                   template = PaperTemplate.DOT_GRID,
                   categoryId = null,
                   coverColor = "#0EA5E9",
-                  onCreated = onOpenNote,
+                  onCreated = onOpenNewNote,
                 )
               },
               onQuickAiNote = {
@@ -685,7 +721,7 @@ private fun WorkspaceShellScreen(
                   template = PaperTemplate.RULED,
                   categoryId = null,
                   coverColor = "#7C3AED",
-                  onCreated = onOpenNote,
+                  onCreated = onOpenNewNote,
                 )
               },
               onQuickNewCategory = {
@@ -699,6 +735,7 @@ private fun WorkspaceShellScreen(
               },
               onOpenStickyNotes = { showStickyOverlay = true },
               onOpenRecycleBin = { showRecycleBin = true },
+              onRemoveCustomTag = viewModel::removeCustomTag,
               onCloudSyncClick = {
                 if (driveSyncStatus.isConnected) {
                   viewModel.syncWithDrive()
@@ -718,6 +755,7 @@ private fun WorkspaceShellScreen(
           NotebooksScreen(
             notes = uiState.notes,
             tags = uiState.tags,
+            customTags = uiState.customTags,
             stickyNotes = uiState.stickyNotes,
             trashCount = uiState.trashCount,
             onOpenNote = ::openNoteWithLockCheck,
@@ -725,6 +763,7 @@ private fun WorkspaceShellScreen(
             onTogglePin = { note -> viewModel.toggleNotePin(note.id, !note.isPinned) },
             onRequestDeleteNote = { note -> pendingDeleteNote = note },
             onOpenRecycleBin = { showRecycleBin = true },
+            onRemoveCustomTag = viewModel::removeCustomTag,
             onCreateSticky = { color ->
               viewModel.createStickyNote(
                 title = "",
@@ -1007,6 +1046,7 @@ private fun WorkspaceShellScreen(
     CreateNoteDialog(
       categories = uiState.categories,
       existingTags = uiState.tags,
+      customTags = uiState.customTags,
       initialCategoryId = createNoteInitialCategoryId,
       defaultTemplate = uiState.defaultPaperTemplate,
       onQuickCreateCategory = { name, colorHex ->
@@ -1017,6 +1057,8 @@ private fun WorkspaceShellScreen(
           icon = "folder",
         )
       },
+      onAddCustomTag = viewModel::addCustomTag,
+      onRemoveCustomTag = viewModel::removeCustomTag,
       onDismiss = { showCreateNoteDialog = false },
       onCreate = { title, template, categoryId, coverColor, tagNames, initialBodyText, initialChecklistJson ->
         showCreateNoteDialog = false
@@ -1028,7 +1070,7 @@ private fun WorkspaceShellScreen(
           initialTagNames = tagNames,
           initialBodyText = initialBodyText,
           initialChecklistJson = initialChecklistJson,
-          onCreated = onOpenNote,
+          onCreated = onOpenNewNote,
         )
       },
     )
@@ -1045,7 +1087,7 @@ private fun WorkspaceShellScreen(
       }
 
     CategoryEditorDialog(
-      title = if (existing == null) "New Category" else "Edit Category",
+      title = if (existing == null) "New Folder" else "Edit Folder",
       initialName = existing?.name.orEmpty(),
       initialParentId = existing?.parentId ?: createCategoryParentId,
       initialColorHex = existing?.colorHex ?: "#1D3557",
@@ -1141,6 +1183,7 @@ private fun WorkspaceShellScreen(
       allNotes = uiState.notes,
       allCategories = uiState.categories,
       allTags = uiState.tags,
+      customTags = uiState.customTags,
       outgoingLinks = outgoing,
       backlinks = backlinks,
       onRename = { viewModel.renameNote(activeMetaNote.id, it) },
@@ -1158,6 +1201,8 @@ private fun WorkspaceShellScreen(
       },
       onAttachTag = { viewModel.attachTag(activeMetaNote.id, it) },
       onDetachTag = { viewModel.detachTag(activeMetaNote.id, it) },
+      onAddCustomTag = viewModel::addCustomTag,
+      onRemoveCustomTag = viewModel::removeCustomTag,
       onAddLink = { targetId -> viewModel.addNoteLink(activeMetaNote.id, targetId) },
       onRemoveLink = { targetId -> viewModel.removeNoteLink(activeMetaNote.id, targetId) },
       onNavigateToNote = ::openNoteWithLockCheck,

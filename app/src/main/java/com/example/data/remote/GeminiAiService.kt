@@ -14,7 +14,7 @@ enum class AiActionType(val label: String, val description: String) {
   ),
   AUTO_ORGANIZE(
     label = "Auto-Tag",
-    description = "Suggest matching category & up to 5 tags",
+    description = "Suggest matching folder & up to 5 tags",
   ),
   ASK_AI(
     label = "Ask AI",
@@ -35,6 +35,7 @@ data class AiRequest(
   val existingTagNames: List<String> = emptyList(),
   val notebookGroundingContext: String = "",
   val conversationHistory: List<Pair<String, String>> = emptyList(),
+  val preferredLanguageName: String = "English",
 )
 
 data class AiResponse(
@@ -109,7 +110,7 @@ class LiveGeminiAiService(
     val prompt =
       """
       Transcribe all handwritten or printed text, labels, equations, and diagram text from this notebook page image accurately.
-      Keep the exact original language(s) used on the page (English, Bengali / বাংলা, Hindi / हिन्दी, or mixed).
+      Keep the exact original language(s) used on the page (English or any Indian regional language including Assamese, Bengali, Bodo, Dogri, Gujarati, Hindi, Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri, Marathi, Nepali, Odia, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu, Urdu, or mixed).
       Return clean plain text preserving line breaks and bullet structure. Do not add commentary or preamble.
       """.trimIndent()
 
@@ -118,7 +119,7 @@ class LiveGeminiAiService(
         apiClient.generateContent(
           modelId = model,
           prompt = prompt,
-          systemInstruction = "You are a precise multilingual handwriting OCR engine supporting English, Bengali, and Hindi.",
+          systemInstruction = "You are a precise multilingual handwriting OCR engine supporting English and all 22 Eighth Schedule Indian languages.",
           imageBase64Jpeg = request.imageBase64Jpeg,
         )
     ) {
@@ -146,6 +147,7 @@ class LiveGeminiAiService(
     }
     val prompt = buildString {
       append("Summarize the notebook page \"${request.noteTitle}\".\n")
+      append("Respond in ${request.preferredLanguageName} unless the note clearly uses another language.\n")
       append("Format strictly as:\n")
       append("Summary:\n• concise bullet points\n\nAction Items:\n☐ actionable checklist items (or write 'None found')\n")
       if (request.existingOcrText.isNotBlank()) {
@@ -158,7 +160,7 @@ class LiveGeminiAiService(
         apiClient.generateContent(
           modelId = model,
           prompt = prompt,
-          systemInstruction = "You synthesize handwritten notes into sharp bullet summaries and practical checklists.",
+          systemInstruction = "You synthesize handwritten notes into sharp bullet summaries and practical checklists in ${request.preferredLanguageName}.",
           imageBase64Jpeg = request.imageBase64Jpeg,
         )
     ) {
@@ -213,7 +215,7 @@ class LiveGeminiAiService(
       is GeminiResult.Success -> {
         val suggestion = apiClient.parseAutoOrganizeJson(res.data.text)
         AiResponse(
-          title = "Suggested Category & Tags",
+          title = "Suggested Folder & Tags",
           body = suggestion.reason.ifBlank { "Tap any suggestion below to apply it with one tap." },
           modelUsed = res.data.modelUsed,
           promptTokens = res.data.promptTokens,
@@ -251,7 +253,7 @@ class LiveGeminiAiService(
           modelId = model,
           prompt = contextBlock,
           systemInstruction =
-            "You are NoteAI, a helpful personal notebook assistant. Answer accurately using the provided notes and/or page image, including explaining sketches, diagrams, or math/science equations clearly.",
+            "You are NoteAI, a helpful personal notebook assistant fluent in English and all 22 Eighth Schedule Indian languages. Answer accurately using the provided notes and/or page image, including explaining sketches, diagrams, or math/science equations clearly. Reply in ${request.preferredLanguageName} unless the user asks in another language.",
           imageBase64Jpeg = request.imageBase64Jpeg,
           conversationHistory = request.conversationHistory,
         )
@@ -293,7 +295,7 @@ class LiveGeminiAiService(
     val prompt =
       """
       Transcribe this voice note accurately for the notebook page "${noteTitle.ifBlank { "Untitled Note" }}".
-      Preserve the original spoken language (English, Bengali / বাংলা, Hindi / हिन्दी, or mixed).
+      Preserve the original spoken language (English or any Indian regional language including all 22 Eighth Schedule languages, or mixed).
       Return clean readable text with proper punctuation and paragraph breaks. Do not add commentary.
       """.trimIndent()
 
@@ -302,7 +304,7 @@ class LiveGeminiAiService(
         apiClient.generateContent(
           modelId = model,
           prompt = prompt,
-          systemInstruction = "You are a precise multilingual speech transcription engine supporting English, Bengali, and Hindi.",
+          systemInstruction = "You are a precise multilingual speech transcription engine supporting English and all 22 Eighth Schedule Indian languages.",
           audioBase64 = audioBase64,
           audioMimeType = mimeType,
         )

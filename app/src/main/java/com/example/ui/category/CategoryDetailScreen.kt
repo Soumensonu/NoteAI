@@ -106,7 +106,7 @@ fun CategoryDetailScreen(
 
   if (category == null) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      Text("Category not found", style = MaterialTheme.typography.titleMedium)
+      Text("Folder not found", style = MaterialTheme.typography.titleMedium)
     }
     return
   }
@@ -139,6 +139,7 @@ fun CategoryDetailScreen(
         Text(
           text = category.name,
           style = MaterialTheme.typography.headlineSmall,
+          color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f),
@@ -166,7 +167,7 @@ fun CategoryDetailScreen(
               },
             )
             DropdownMenuItem(
-              text = { Text("Add Subcategory") },
+              text = { Text("Add Subfolder") },
               leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp)) },
               onClick = {
                 showMenu = false
@@ -266,7 +267,7 @@ fun CategoryDetailScreen(
         )
         AssistChip(
           onClick = { onRequestCreateSubcategory(category.id) },
-          label = { Text("Subcategory") },
+          label = { Text("Subfolder") },
           leadingIcon = {
             Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(17.dp))
           },
@@ -282,7 +283,7 @@ fun CategoryDetailScreen(
         if (childCategories.isNotEmpty()) {
           item(key = "subcats_header") {
             Text(
-              text = "SUBCATEGORIES (${childCategories.size})",
+              text = "SUBFOLDERS (${childCategories.size})",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -310,6 +311,7 @@ fun CategoryDetailScreen(
                   Text(
                     text = child.name,
                     style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )

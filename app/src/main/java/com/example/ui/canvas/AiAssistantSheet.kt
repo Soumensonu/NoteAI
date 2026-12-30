@@ -242,7 +242,7 @@ fun AiAssistantSheet(
                 when (selectedAction) {
                   AiActionType.OCR -> if (savedOcrText.isBlank()) "Scan Handwriting (EN / BN / HI)" else "Re-scan Handwriting"
                   AiActionType.SUMMARIZE -> if (savedAiSummary.isBlank()) "Generate Summary & Checklist" else "Refresh Summary"
-                  AiActionType.AUTO_ORGANIZE -> "Suggest Category & Tags"
+                  AiActionType.AUTO_ORGANIZE -> "Suggest Folder & Tags"
                   AiActionType.ASK_AI -> "Ask"
                 }
             )
@@ -424,7 +424,7 @@ fun AiAssistantSheet(
                   val isApplied = appliedCategoryName?.equals(path, ignoreCase = true) == true
                   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                      text = "SUGGESTED CATEGORY",
+                      text = "SUGGESTED FOLDER",
                       style = MaterialTheme.typography.labelSmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -473,7 +473,7 @@ fun AiAssistantSheet(
             }
           } else if (!isRunning) {
             InfoCard(
-              title = "Smart Category & Tag Suggestions",
+              title = "Smart Folder & Tag Suggestions",
               body = "Reads your existing nested folders and tags, then suggests the best matching path and up to 5 tags for one-tap filing.",
             )
           }

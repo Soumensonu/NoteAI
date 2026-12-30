@@ -290,7 +290,7 @@ object NoteContentJsonHelper {
 enum class SearchFilter(val label: String) {
   ALL("All"),
   NOTES("Notes"),
-  CATEGORIES("Categories"),
+  CATEGORIES("Folders"),
   TAGS("Tags"),
   PINNED("Pinned"),
 }
@@ -482,4 +482,4 @@ object CategoryHierarchyHelper {
   }
 }
 
-val SuggestedTagNames = listOf("Important", "To-Do", "Idea", "Exam", "Meeting", "Research")
+val SuggestedTagNames = listOf("Meeting", "To-Do", "Important", "Idea", "Exam", "Research")

@@ -82,6 +82,7 @@ private val CuratedCoverPalettes =
 fun NotebooksScreen(
   notes: List<NoteItem>,
   tags: List<TagItem>,
+  customTags: List<String> = emptyList(),
   stickyNotes: List<StickyNoteItem> = emptyList(),
   trashCount: Int = 0,
   initialShowStickyTab: Boolean = false,
@@ -90,6 +91,7 @@ fun NotebooksScreen(
   onTogglePin: (NoteItem) -> Unit,
   onRequestDeleteNote: (NoteItem) -> Unit,
   onOpenRecycleBin: () -> Unit = {},
+  onRemoveCustomTag: (String) -> Unit = {},
   onCreateSticky: (StickyNoteColor) -> Unit = {},
   onSaveSticky: (StickyNoteItem) -> Unit = {},
   onChangeStickyColor: (String, StickyNoteColor) -> Unit = { _, _ -> },
@@ -106,12 +108,23 @@ fun NotebooksScreen(
   var showStickyTab by remember(initialShowStickyTab) { mutableStateOf(initialShowStickyTab) }
   var isGridView by remember { mutableStateOf(true) }
   var selectedTemplate by remember { mutableStateOf<PaperTemplate?>(null) }
-  var selectedTagId by remember { mutableStateOf<Long?>(null) }
+  var selectedTagName by remember { mutableStateOf<String?>(null) }
+  var pendingDeleteTag by remember { mutableStateOf<String?>(null) }
 
-  val filteredNotes = remember(notes, selectedTemplate, selectedTagId) {
+  val mergedTagNames =
+    remember(customTags, tags) {
+      com.example.ui.components.mergeTagChoices(
+        customTags = customTags,
+        existingRoomTags = tags.map { it.name },
+      )
+    }
+
+  val filteredNotes = remember(notes, selectedTemplate, selectedTagName) {
     notes.filter { note ->
       val templateOk = selectedTemplate == null || note.template == selectedTemplate
-      val tagOk = selectedTagId == null || note.tags.any { it.id == selectedTagId }
+      val tagOk =
+        selectedTagName == null ||
+          note.tags.any { it.name.equals(selectedTagName, ignoreCase = true) }
       templateOk && tagOk
     }
   }
@@ -217,10 +230,10 @@ fun NotebooksScreen(
       ) {
         CoverFilterPill(
           label = stringResource(R.string.filter_all),
-          selected = selectedTemplate == null && selectedTagId == null,
+          selected = selectedTemplate == null && selectedTagName == null,
           onClick = {
             selectedTemplate = null
-            selectedTagId = null
+            selectedTagName = null
           },
         )
         PaperTemplate.entries.forEach { template ->
@@ -232,13 +245,18 @@ fun NotebooksScreen(
             },
           )
         }
-        tags.forEach { tag ->
-          CoverFilterPill(
-            label = "#${tag.name}",
-            selected = selectedTagId == tag.id,
+        mergedTagNames.forEach { tagName ->
+          val isCustom = com.example.ui.components.isCustomTagName(tagName, customTags)
+          val isSelected = selectedTagName?.equals(tagName, ignoreCase = true) == true
+          com.example.ui.components.GlassTagChip(
+            label = "#$tagName",
+            selected = isSelected,
+            isCustom = isCustom,
             onClick = {
-              selectedTagId = if (selectedTagId == tag.id) null else tag.id
+              selectedTagName = if (isSelected) null else tagName
             },
+            onDeleteCustom = if (isCustom) ({ pendingDeleteTag = tagName }) else null,
+            modifier = Modifier.testTag("notebooks_tag_pill_${tagName.lowercase()}"),
           )
         }
       }
@@ -251,8 +269,11 @@ fun NotebooksScreen(
           GlassSurfaceCard(shape = RoundedCornerShape(22.dp)) {
             Text(
               text =
-                if (notes.isEmpty()) "No notebooks yet. Tap + to create your first cover."
-                else "No notebooks match the selected filters.",
+                when {
+                  notes.isEmpty() -> "No notebooks yet. Tap + to create your first cover."
+                  selectedTagName != null -> stringResource(R.string.tag_empty_filter, selectedTagName.orEmpty())
+                  else -> "No notebooks match the selected filters."
+                },
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
@@ -311,6 +332,20 @@ fun NotebooksScreen(
       }
       }
     }
+  }
+
+  pendingDeleteTag?.let { tagToRemove ->
+    com.example.ui.components.CustomTagDeleteDialog(
+      tagName = tagToRemove,
+      onDismiss = { pendingDeleteTag = null },
+      onConfirm = {
+        onRemoveCustomTag(tagToRemove)
+        if (selectedTagName?.equals(tagToRemove, ignoreCase = true) == true) {
+          selectedTagName = null
+        }
+        pendingDeleteTag = null
+      },
+    )
   }
 }
 

@@ -70,6 +70,7 @@ data class WorkspaceUiState(
   val trashedStickyNotes: List<StickyNoteItem> = emptyList(),
   val categories: List<CategoryItem> = emptyList(),
   val tags: List<TagItem> = emptyList(),
+  val customTags: List<String> = emptyList(),
   val allLinks: List<NoteLinkItem> = emptyList(),
   val categoryTree: List<CategoryTreeNode> = emptyList(),
   val uncategorizedNotes: List<NoteItem> = emptyList(),
@@ -273,14 +274,15 @@ class WorkspaceViewModel(
         noteRepository.observeStickyNotes(),
         noteRepository.observeTrashedNotes(),
         noteRepository.observeTrashedStickyNotes(),
-      ) { stickies, trashedNotes, trashedStickies ->
-        Triple(stickies, trashedNotes, trashedStickies)
+        preferencesRepository.customTags,
+      ) { stickies, trashedNotes, trashedStickies, customTags ->
+        Quadruple(stickies, trashedNotes, trashedStickies, customTags)
       },
     ) { data, controls, appearance, extra ->
       val (notes, categories, tags, links) = data
       val (query, filter, theme, defaultTemplate) = controls
       val (preset, font, langCode, textScale) = appearance
-      val (stickies, trashedNotes, trashedStickies) = extra
+      val (stickies, trashedNotes, trashedStickies, customTags) = extra
 
       val tree = CategoryHierarchyHelper.buildTree(categories, notes)
       val validCategoryIds = categories.map { it.id }.toSet()
@@ -312,6 +314,7 @@ class WorkspaceViewModel(
         trashedStickyNotes = trashedStickies,
         categories = categories,
         tags = tags,
+        customTags = customTags,
         allLinks = links,
         categoryTree = tree,
         uncategorizedNotes = uncategorized,
@@ -640,7 +643,18 @@ class WorkspaceViewModel(
   }
 
   fun createTag(name: String) {
-    viewModelScope.launch { noteRepository.getOrCreateTag(name) }
+    viewModelScope.launch {
+      val saved = preferencesRepository.addCustomTag(name)
+      if (saved != null) noteRepository.getOrCreateTag(saved)
+    }
+  }
+
+  fun addCustomTag(name: String) {
+    viewModelScope.launch { preferencesRepository.addCustomTag(name) }
+  }
+
+  fun removeCustomTag(name: String) {
+    viewModelScope.launch { preferencesRepository.removeCustomTag(name) }
   }
 
   fun deleteTag(tagId: Long) {
@@ -1020,10 +1034,11 @@ class WorkspaceViewModel(
             strokeCount = if (targetNote != null) 0 else state.notes.size,
             templateName =
               targetNote?.template?.displayName
-                ?: "${state.categories.size} categories • ${state.tags.size} tags",
+                ?: "${state.categories.size} folders • ${state.tags.size} tags",
             existingOcrText = targetNote?.ocrText.orEmpty(),
             notebookGroundingContext = groundingContext,
             conversationHistory = historySnapshot,
+            preferredLanguageName = AppLanguage.fromCode(state.appLanguageCode).aiLanguageLabel,
           )
         )
 
@@ -1055,7 +1070,7 @@ class WorkspaceViewModel(
     }
 
     if (selectedNote == null) {
-      sb.append("Workspace overview: ${state.notes.size} notes, ${state.categories.size} categories, ${state.tags.size} tags.\n\n")
+      sb.append("Workspace overview: ${state.notes.size} notes, ${state.categories.size} folders, ${state.tags.size} tags.\n\n")
     }
 
     for (note in notesToInclude) {
@@ -1066,14 +1081,14 @@ class WorkspaceViewModel(
           CategoryHierarchyHelper.breadcrumbPath(catId, state.categories)
             .joinToString(" › ") { it.name }
             .ifBlank { null }
-        } ?: "Uncategorized"
+        } ?: "No Folder"
       val tagList = note.tags.joinToString(", ") { "#${it.name}" }.ifBlank { "None" }
       val aiSummary = noteRepository.getPageAiSummary(note.id, pageIndex = 0).trim()
       val ocrText = note.ocrText.trim()
 
       val block = buildString {
         append("--- Note: \"${note.title}\" ---\n")
-        append("Category: $categoryPath | Tags: $tagList | Template: ${note.template.displayName}\n")
+        append("Folder: $categoryPath | Tags: $tagList | Template: ${note.template.displayName}\n")
         if (aiSummary.isNotBlank()) {
           val maxSummary = if (selectedNote != null) 4_000 else 900
           append("AI Summary:\n${aiSummary.take(maxSummary)}\n")

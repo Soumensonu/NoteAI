@@ -505,7 +505,7 @@ class OfflineFirstNoteRepository(
     icon: String,
   ): CategoryItem =
     withContext(Dispatchers.IO) {
-      val cleanName = name.trim().ifEmpty { "New Category" }
+      val cleanName = name.trim().ifEmpty { "New Folder" }
       val now = System.currentTimeMillis()
       val entity =
         CategoryEntity(
@@ -601,9 +601,11 @@ class OfflineFirstNoteRepository(
     withContext(Dispatchers.IO) { getOrCreateTagInternal(name) }
 
   private suspend fun getOrCreateTagInternal(rawName: String): TagItem? {
-    val clean = rawName.trim()
+    val clean = com.example.data.local.PreferencesRepository.normalizeTagName(rawName)
     if (clean.isEmpty()) return null
-    val existing = tagDao.getTagByName(clean)
+    val existing =
+      tagDao.getTagByName(clean)
+        ?: tagDao.getAllTags().firstOrNull { it.name.equals(clean, ignoreCase = true) }
     if (existing != null) return existing.toDomain()
     val insertedId = tagDao.insertTagIgnore(TagEntity(name = clean))
     val resolved =
@@ -611,6 +613,7 @@ class OfflineFirstNoteRepository(
         TagEntity(id = insertedId, name = clean)
       } else {
         tagDao.getTagByName(clean)
+          ?: tagDao.getAllTags().firstOrNull { it.name.equals(clean, ignoreCase = true) }
       }
     resolved?.let { remoteSync.pushTag(TagDto(id = it.id, name = it.name)) }
     return resolved?.toDomain()

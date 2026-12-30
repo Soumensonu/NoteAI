@@ -139,10 +139,10 @@ class StubRemoteSyncDataSource : RemoteSyncDataSource {
   override suspend fun pullPagesForNote(noteId: String): List<NotePageDto> = emptyList()
 
   override suspend fun pushCategory(category: CategoryDto): SyncResult =
-    SyncResult.LocalOnly("Category stored locally.")
+    SyncResult.LocalOnly("Folder stored locally.")
 
   override suspend fun deleteCategory(categoryId: Long): SyncResult =
-    SyncResult.LocalOnly("Category deleted locally.")
+    SyncResult.LocalOnly("Folder deleted locally.")
 
   override suspend fun pullAllCategories(): List<CategoryDto> = emptyList()
 

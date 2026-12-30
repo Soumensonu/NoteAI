@@ -24,11 +24,12 @@ class AudioRecorderHelper(private val context: Context) {
   private var accumulatedMs: Long = 0L
   private var isPausedState: Boolean = false
 
-  fun startRecording(): Boolean {
+  fun startRecording(isVaulted: Boolean = false): Boolean {
     stopAndDiscard()
     return try {
       val dir = getAudioNotesDir(context)
-      val outFile = File(dir, "audio_${UUID.randomUUID()}.m4a")
+      val prefix = if (isVaulted) "vault_audio_" else "audio_"
+      val outFile = File(dir, "$prefix${UUID.randomUUID()}.m4a")
       val mr =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
           MediaRecorder(context)

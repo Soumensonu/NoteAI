@@ -1,6 +1,7 @@
 package com.example.ui.canvas
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -8,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +17,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Layers
@@ -45,6 +50,7 @@ import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -71,8 +77,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,6 +109,8 @@ fun DrawingCanvasScreen(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val focusManager = LocalFocusManager.current
+  val keyboardController = LocalSoftwareKeyboardController.current
   val scope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
 
@@ -110,6 +121,11 @@ fun DrawingCanvasScreen(
   val noteAiMessages by viewModel.noteAiMessages.collectAsStateWithLifecycle()
   val pageTapes by viewModel.pageTapes.collectAsStateWithLifecycle()
   val noteAudioClips by viewModel.noteAudioClips.collectAsStateWithLifecycle()
+  val audioPlaybackSpeed by viewModel.audioPlaybackSpeed.collectAsStateWithLifecycle()
+  val appLanguageCode by viewModel.appLanguageCode.collectAsStateWithLifecycle()
+  val dictationLanguageCode by viewModel.dictationLanguageCode.collectAsStateWithLifecycle()
+  val audioClipLabels by viewModel.audioClipLabels.collectAsStateWithLifecycle()
+  val customTags by viewModel.customTags.collectAsStateWithLifecycle()
 
   var showOverflowMenu by remember { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
@@ -160,6 +176,12 @@ fun DrawingCanvasScreen(
   val hasHiddenTapes = pageTapes.any { !it.isRevealed }
   val visuals = LocalNoteAiVisuals.current
 
+  BackHandler(enabled = uiState.isEditing) {
+    focusManager.clearFocus()
+    keyboardController?.hide()
+    viewModel.finishEditing()
+  }
+
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = Color.Transparent,
@@ -183,7 +205,8 @@ fun DrawingCanvasScreen(
         onEraseEnd = viewModel::endErase,
         pdfPageBitmap = uiState.pdfPageBitmap,
         tapes = pageTapes,
-        isTapeMode = uiState.isTapeMode,
+        isTapeMode = uiState.isTapeMode && uiState.isEditing,
+        isReadOnly = !uiState.isEditing,
         selectedTapeColorHex = uiState.selectedTapeColorHex,
         onAddTape = viewModel::addTape,
         onToggleTapeReveal = viewModel::toggleTapeReveal,
@@ -195,7 +218,7 @@ fun DrawingCanvasScreen(
 
     // Gentle empty-page hint that fades out as soon as the user begins sketching
     AnimatedVisibility(
-      visible = !uiState.isTextMode && !uiState.isLoading && uiState.strokes.isEmpty() && uiState.pdfPageBitmap == null && pageTapes.isEmpty(),
+      visible = !uiState.isTextMode && !uiState.isLoading && uiState.isEditing && uiState.strokes.isEmpty() && uiState.pdfPageBitmap == null && pageTapes.isEmpty(),
       enter = fadeIn(),
       exit = fadeOut(),
       modifier = Modifier.align(Alignment.Center),
@@ -209,6 +232,39 @@ fun DrawingCanvasScreen(
           text = stringResource(R.string.canvas_empty_hint),
           style = MaterialTheme.typography.bodyMedium,
           color = InkMuted,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+      }
+    }
+
+    // Subtle read-only Ink View Mode pill at bottom center
+    AnimatedVisibility(
+      visible = !uiState.isTextMode && !uiState.isLoading && !uiState.isEditing,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier =
+        Modifier
+          .align(Alignment.BottomCenter)
+          .navigationBarsPadding()
+          .padding(bottom = 18.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(50),
+        color =
+          if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.88f)
+          else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+        border = BorderStroke(
+          1.dp,
+          Brush.horizontalGradient(
+            listOf(Color(0xFF22D3EE).copy(alpha = 0.35f), Color(0xFF8B5CF6).copy(alpha = 0.35f)),
+          ),
+        ),
+        shadowElevation = 4.dp,
+      ) {
+        Text(
+          text = stringResource(R.string.editor_read_only_ink_hint),
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
       }
@@ -251,7 +307,14 @@ fun DrawingCanvasScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           IconButton(
-            onClick = onNavigateBack,
+            onClick = {
+              if (uiState.isEditing) {
+                viewModel.saveAllBeforeExit()
+              }
+              focusManager.clearFocus()
+              keyboardController?.hide()
+              onNavigateBack()
+            },
             modifier = Modifier.testTag("canvas_back_button"),
           ) {
             Icon(
@@ -288,10 +351,10 @@ fun DrawingCanvasScreen(
                     .background(statusDotColor),
               )
               val statusText =
-                if (uiState.isSaving) {
-                  stringResource(R.string.canvas_saving)
-                } else {
-                  "${uiState.template.shortLabel} • ${uiState.syncStatus.displayLabel}"
+                when {
+                  uiState.isSaving -> stringResource(R.string.canvas_saving)
+                  !uiState.isEditing -> "${stringResource(R.string.editor_view_mode)} • ${uiState.template.shortLabel}"
+                  else -> "${uiState.template.shortLabel} • ${uiState.syncStatus.displayLabel}"
                 }
               Text(
                 text = statusText,
@@ -303,28 +366,30 @@ fun DrawingCanvasScreen(
             }
           }
 
-          IconButton(
-            onClick = { if (uiState.isTextMode) viewModel.undoText() else viewModel.undo() },
-            enabled = if (uiState.isTextMode) uiState.canUndoText else uiState.canUndo,
-            modifier = Modifier.testTag("undo_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.Undo,
-              contentDescription = stringResource(R.string.action_undo),
-              modifier = Modifier.size(21.dp),
-            )
-          }
+          if (uiState.isEditing) {
+            IconButton(
+              onClick = { if (uiState.isTextMode) viewModel.undoText() else viewModel.undo() },
+              enabled = if (uiState.isTextMode) uiState.canUndoText else uiState.canUndo,
+              modifier = Modifier.testTag("undo_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Undo,
+                contentDescription = stringResource(R.string.action_undo),
+                modifier = Modifier.size(21.dp),
+              )
+            }
 
-          IconButton(
-            onClick = { if (uiState.isTextMode) viewModel.redoText() else viewModel.redo() },
-            enabled = if (uiState.isTextMode) uiState.canRedoText else uiState.canRedo,
-            modifier = Modifier.testTag("redo_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Rounded.Redo,
-              contentDescription = stringResource(R.string.action_redo),
-              modifier = Modifier.size(21.dp),
-            )
+            IconButton(
+              onClick = { if (uiState.isTextMode) viewModel.redoText() else viewModel.redo() },
+              enabled = if (uiState.isTextMode) uiState.canRedoText else uiState.canRedo,
+              modifier = Modifier.testTag("redo_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Redo,
+                contentDescription = stringResource(R.string.action_redo),
+                modifier = Modifier.size(21.dp),
+              )
+            }
           }
 
           // Top Bar AI Sparkle Entry Point
@@ -586,7 +651,7 @@ fun DrawingCanvasScreen(
                     modifier = Modifier.size(18.dp),
                   )
                 },
-                enabled = uiState.strokes.isNotEmpty(),
+                enabled = uiState.isEditing && uiState.strokes.isNotEmpty(),
                 onClick = {
                   showOverflowMenu = false
                   showClearConfirm = true
@@ -598,35 +663,188 @@ fun DrawingCanvasScreen(
         }
       }
 
-      // Mode switcher pill: Ink Canvas vs Text & Checklist
-      Surface(
-        shape = RoundedCornerShape(50),
-        color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-        border = BorderStroke(
-          1.dp,
-          Brush.horizontalGradient(listOf(Color(0xFF22D3EE).copy(alpha = 0.35f), Color(0xFF8B5CF6).copy(alpha = 0.35f))),
-        ),
-        shadowElevation = 4.dp,
+      // Mode switcher pill + View/Edit toggle pill in one balanced row
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-          horizontalArrangement = Arrangement.spacedBy(4.dp),
-          verticalAlignment = Alignment.CenterVertically,
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.92f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+          border = BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(listOf(Color(0xFF22D3EE).copy(alpha = 0.35f), Color(0xFF8B5CF6).copy(alpha = 0.35f))),
+          ),
+          shadowElevation = 4.dp,
         ) {
-          androidx.compose.material3.FilterChip(
-            selected = !uiState.isTextMode,
-            onClick = { viewModel.setTextMode(false) },
-            leadingIcon = { Icon(Icons.Outlined.Draw, contentDescription = null, modifier = Modifier.size(15.dp)) },
-            label = { Text(stringResource(R.string.mode_ink)) },
-            modifier = Modifier.testTag("mode_ink_chip"),
-          )
-          androidx.compose.material3.FilterChip(
-            selected = uiState.isTextMode,
-            onClick = { viewModel.setTextMode(true) },
-            leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(15.dp)) },
-            label = { Text(stringResource(R.string.mode_text_checklist)) },
-            modifier = Modifier.testTag("mode_text_chip"),
-          )
+          Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            val inkSelected = !uiState.isTextMode
+            Box(
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(50))
+                  .background(
+                    if (inkSelected) {
+                      Brush.horizontalGradient(
+                        listOf(Color(0xFF22D3EE).copy(alpha = if (visuals.isDark) 0.28f else 0.20f), Color(0xFF8B5CF6).copy(alpha = if (visuals.isDark) 0.28f else 0.20f)),
+                      )
+                    } else {
+                      Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                    },
+                  )
+                  .clickable { viewModel.setTextMode(false) }
+                  .padding(horizontal = 12.dp, vertical = 8.dp)
+                  .testTag("mode_ink_chip"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Draw,
+                  contentDescription = null,
+                  tint = if (inkSelected) (if (visuals.isDark) Color(0xFF67E8F9) else MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = stringResource(R.string.mode_ink),
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (inkSelected) FontWeight.SemiBold else FontWeight.Medium,
+                  color = if (inkSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
+            }
+
+            val textSelected = uiState.isTextMode
+            Box(
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(50))
+                  .background(
+                    if (textSelected) {
+                      Brush.horizontalGradient(
+                        listOf(Color(0xFF22D3EE).copy(alpha = if (visuals.isDark) 0.28f else 0.20f), Color(0xFF8B5CF6).copy(alpha = if (visuals.isDark) 0.28f else 0.20f)),
+                      )
+                    } else {
+                      Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                    },
+                  )
+                  .clickable { viewModel.setTextMode(true) }
+                  .padding(horizontal = 12.dp, vertical = 8.dp)
+                  .testTag("mode_text_chip"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Description,
+                  contentDescription = null,
+                  tint = if (textSelected) (if (visuals.isDark) Color(0xFF67E8F9) else MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = stringResource(R.string.mode_text_checklist),
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (textSelected) FontWeight.SemiBold else FontWeight.Medium,
+                  color = if (textSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
+            }
+          }
+        }
+
+        // Sleek glassmorphic Edit / Done toggle button
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = Color.Transparent,
+          shadowElevation = if (uiState.isEditing) 6.dp else 4.dp,
+          border =
+            if (uiState.isEditing) null
+            else BorderStroke(
+              1.dp,
+              Brush.horizontalGradient(
+                listOf(Color(0xFF22D3EE).copy(alpha = 0.65f), Color(0xFF8B5CF6).copy(alpha = 0.65f)),
+              ),
+            ),
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(50))
+              .clickable {
+                if (uiState.isEditing) {
+                  focusManager.clearFocus()
+                  keyboardController?.hide()
+                  viewModel.finishEditing()
+                } else {
+                  viewModel.enterEditMode()
+                }
+              }
+              .testTag(if (uiState.isEditing) "editor_done_button" else "editor_edit_button"),
+        ) {
+          Box(
+            modifier =
+              Modifier
+                .background(
+                  if (uiState.isEditing) {
+                    Brush.horizontalGradient(listOf(Color(0xFF06B6D4), Color(0xFF7C3AED)))
+                  } else if (visuals.isDark) {
+                    Brush.horizontalGradient(
+                      listOf(Color(0xFF0F182D).copy(alpha = 0.94f), Color(0xFF151F3A).copy(alpha = 0.94f)),
+                    )
+                  } else {
+                    Brush.horizontalGradient(
+                      listOf(Color.White.copy(alpha = 0.95f), Color(0xFFF0F9FF).copy(alpha = 0.95f)),
+                    )
+                  },
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Icon(
+                imageVector = if (uiState.isEditing) Icons.Rounded.Check else Icons.Outlined.Edit,
+                contentDescription = stringResource(if (uiState.isEditing) R.string.editor_done else R.string.editor_edit),
+                tint =
+                  when {
+                    uiState.isEditing -> Color.White
+                    visuals.isDark -> Color(0xFF67E8F9)
+                    else -> Color(0xFF0284C7)
+                  },
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = stringResource(if (uiState.isEditing) R.string.editor_done else R.string.editor_edit),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color =
+                  when {
+                    uiState.isEditing -> Color.White
+                    visuals.isDark -> Color(0xFFE0F2FE)
+                    else -> Color(0xFF0C4A6E)
+                  },
+                maxLines = 1,
+                softWrap = false,
+              )
+            }
+          }
         }
       }
 
@@ -638,9 +856,30 @@ fun DrawingCanvasScreen(
           bodyText = uiState.bodyText,
           checklist = uiState.checklist,
           autoMoveCompleted = uiState.autoMoveCompleted,
+          isEditing = uiState.isEditing,
           imagePaths = uiState.imagePaths,
           isExtractingOcr = uiState.isExtractingOcr,
           otherNotes = otherNotes,
+          audioClips = noteAudioClips,
+          audioClipLabels = audioClipLabels,
+          isVaultedNote = uiState.isLocked,
+          preferredPlaybackSpeed = audioPlaybackSpeed,
+          appLanguageCode = appLanguageCode,
+          dictationLanguageCode = dictationLanguageCode,
+          isAiConfigured = viewModel.isAiConfigured,
+          transcribingAudioId = uiState.transcribingAudioId,
+          audioError = uiState.audioError,
+          onPlaybackSpeedChange = viewModel::setAudioPlaybackSpeed,
+          onDictationLanguageChange = viewModel::setDictationLanguageCode,
+          onAudioRecorded = viewModel::saveRecordedAudio,
+          onRenameAudio = viewModel::renameAudioClip,
+          onTranscribeAudio = viewModel::transcribeAudioClip,
+          onAppendTranscript = { text ->
+            viewModel.appendTranscriptToBodyAndOcr(text)
+            scope.launch { snackbarHostState.showSnackbar("Transcript appended to note text.") }
+          },
+          onDeleteAudio = viewModel::deleteAudioClip,
+          onClearAudioError = viewModel::clearAudioError,
           onBodyTextChange = viewModel::updateBodyText,
           onToggleChecklistItem = viewModel::toggleChecklistItem,
           onAddChecklistItem = viewModel::addChecklistItem,
@@ -661,7 +900,7 @@ fun DrawingCanvasScreen(
 
       // Eraser active banner
       AnimatedVisibility(
-        visible = uiState.isEraserMode,
+        visible = !uiState.isTextMode && uiState.isEditing && uiState.isEraserMode,
         enter = fadeIn(),
         exit = fadeOut(),
       ) {
@@ -691,7 +930,7 @@ fun DrawingCanvasScreen(
       }
       // Tape Mode active banner
       AnimatedVisibility(
-        visible = uiState.isTapeMode,
+        visible = !uiState.isTextMode && uiState.isEditing && uiState.isTapeMode,
         enter = fadeIn(),
         exit = fadeOut(),
       ) {
@@ -765,8 +1004,8 @@ fun DrawingCanvasScreen(
       }
     }
 
-    // Floating Bottom Brush Toolbar (shown only in Ink mode)
-    if (!uiState.isTextMode) {
+    // Floating Bottom Brush Toolbar (shown only in Ink Edit mode)
+    if (!uiState.isTextMode && uiState.isEditing) {
       FloatingToolbar(
         selectedTool = uiState.selectedTool,
         selectedColor = uiState.selectedColor,
@@ -865,6 +1104,7 @@ fun DrawingCanvasScreen(
       allNotes = metadataBundle.allNotes,
       allCategories = metadataBundle.allCategories,
       allTags = metadataBundle.allTags,
+      customTags = customTags,
       outgoingLinks = metadataBundle.outgoingLinks,
       backlinks = metadataBundle.backlinks,
       onRename = viewModel::renameNote,
@@ -876,6 +1116,8 @@ fun DrawingCanvasScreen(
       },
       onAttachTag = viewModel::attachTag,
       onDetachTag = viewModel::detachTag,
+      onAddCustomTag = viewModel::addCustomTag,
+      onRemoveCustomTag = viewModel::removeCustomTag,
       onAddLink = viewModel::addOutgoingLink,
       onRemoveLink = viewModel::removeOutgoingLink,
       onNavigateToNote = onNavigateToNote,
@@ -888,14 +1130,19 @@ fun DrawingCanvasScreen(
     AudioNotesSheet(
       noteTitle = uiState.title,
       audioClips = noteAudioClips,
+      audioClipLabels = audioClipLabels,
+      isVaultedNote = uiState.isLocked,
+      preferredPlaybackSpeed = audioPlaybackSpeed,
       isAiConfigured = viewModel.isAiConfigured,
       transcribingAudioId = uiState.transcribingAudioId,
       errorMessage = uiState.audioError,
+      onPlaybackSpeedChange = viewModel::setAudioPlaybackSpeed,
       onAudioRecorded = viewModel::saveRecordedAudio,
+      onRenameAudio = viewModel::renameAudioClip,
       onTranscribeAudio = viewModel::transcribeAudioClip,
       onAppendTranscriptToNote = { text ->
-        viewModel.appendTranscriptToOcr(text)
-        scope.launch { snackbarHostState.showSnackbar("Transcript appended to searchable note text.") }
+        viewModel.appendTranscriptToBodyAndOcr(text)
+        scope.launch { snackbarHostState.showSnackbar("Transcript appended to note text.") }
       },
       onDeleteAudio = viewModel::deleteAudioClip,
       onClearError = viewModel::clearAudioError,

@@ -75,6 +75,7 @@ import com.example.data.model.TagItem
 import com.example.ui.canvas.PaperTemplatePreview
 import com.example.ui.components.AccentColorPalette
 import com.example.ui.components.CategoryBadgeIcon
+import com.example.ui.components.InlineTagPickerSection
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.LocalNoteAiVisuals
 
@@ -83,9 +84,12 @@ import com.example.ui.theme.LocalNoteAiVisuals
 fun CreateNoteDialog(
   categories: List<CategoryItem> = emptyList(),
   existingTags: List<TagItem> = emptyList(),
+  customTags: List<String> = emptyList(),
   initialCategoryId: Long? = null,
   defaultTemplate: PaperTemplate = PaperTemplate.DOT_GRID,
   onQuickCreateCategory: ((name: String, colorHex: String) -> Unit)? = null,
+  onAddCustomTag: (String) -> Unit = {},
+  onRemoveCustomTag: (String) -> Unit = {},
   onDismiss: () -> Unit,
   onCreate: (
     title: String,
@@ -127,13 +131,8 @@ fun CreateNoteDialog(
   val flatCategories = remember(treeNodes) { CategoryHierarchyHelper.flattenWithDepth(treeNodes) }
   val selectedCategoryName =
     selectedCategoryId?.let { id -> categories.firstOrNull { it.id == id }?.name }
-      ?: "Uncategorized"
-  val tagChoices =
-    remember(existingTags) {
-      (existingTags.map { it.name } + SuggestedTagNames)
-        .distinctBy { it.lowercase() }
-        .take(6)
-    }
+      ?: "No Folder"
+  val existingRoomTagNames = remember(existingTags) { existingTags.map { it.name } }
 
   val dialogShape = RoundedCornerShape(26.dp)
   val cyan = Color(0xFF22D3EE)
@@ -321,7 +320,7 @@ fun CreateNoteDialog(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                   }
                   DropdownMenuItem(
-                    text = { Text("Uncategorized") },
+                    text = { Text("No Folder") },
                     leadingIcon = {
                       Icon(Icons.Rounded.FolderOff, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
@@ -536,29 +535,28 @@ fun CreateNoteDialog(
             }
           }
 
-          // Quick Tags
-          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          // Tags: 6 presets + saved custom tags + inline "+ Add Tag"
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
               text = stringResource(R.string.create_note_tags_label),
               style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-              tagChoices.forEach { tagName ->
-                val isSelected = tagName in selectedTags
-                FilterChip(
-                  selected = isSelected,
-                  onClick = {
-                    selectedTags =
-                      if (isSelected) selectedTags - tagName else selectedTags + tagName
-                  },
-                  label = { Text(tagName) },
-                )
-              }
-            }
+            InlineTagPickerSection(
+              selectedTags = selectedTags,
+              customTags = customTags,
+              existingRoomTags = existingRoomTagNames,
+              onToggleTag = { tagName ->
+                val existing = selectedTags.firstOrNull { it.equals(tagName, ignoreCase = true) }
+                selectedTags =
+                  if (existing != null) selectedTags - existing else selectedTags + tagName
+              },
+              onAddCustomTag = onAddCustomTag,
+              onRemoveCustomTag = { tagName ->
+                onRemoveCustomTag(tagName)
+                selectedTags = selectedTags.filterNot { it.equals(tagName, ignoreCase = true) }.toSet()
+              },
+            )
           }
 
           Spacer(Modifier.height(4.dp))

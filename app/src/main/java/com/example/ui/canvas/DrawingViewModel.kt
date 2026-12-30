@@ -93,6 +93,7 @@ data class DrawingUiState(
   val canRedoText: Boolean = false,
   val reminderAt: Long? = null,
   val isLocked: Boolean = false,
+  val isEditing: Boolean = false,
 )
 
 data class NoteMetadataBundle(
@@ -111,6 +112,7 @@ class DrawingViewModel(
   private val preferencesRepository: PreferencesRepository,
   private val geminiAiService: GeminiAiService,
   private val textureBitmapStore: AppTextureBitmapStore = AppTextureBitmapStore(),
+  private val startInEditMode: Boolean = false,
 ) : ViewModel() {
 
   val isAiConfigured: Boolean
@@ -141,10 +143,45 @@ class DrawingViewModel(
       initialValue = emptyList(),
     )
 
+  val audioPlaybackSpeed: StateFlow<Float> =
+    preferencesRepository.audioPlaybackSpeed.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = 1.0f,
+    )
+
+  val appLanguageCode: StateFlow<String> =
+    preferencesRepository.appLanguageCode.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = "en",
+    )
+
+  val dictationLanguageCode: StateFlow<String?> =
+    preferencesRepository.dictationLanguageCode.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = null,
+    )
+
+  val audioClipLabels: StateFlow<Map<String, String>> =
+    preferencesRepository.audioClipLabels.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = emptyMap(),
+    )
+
+  val customTags: StateFlow<List<String>> =
+    preferencesRepository.customTags.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = emptyList(),
+    )
+
   private var lastCanvasWidthPx: Float = 1080f
   private var lastCanvasHeightPx: Float = 1920f
 
-  private val _uiState = MutableStateFlow(DrawingUiState(noteId = noteId))
+  private val _uiState = MutableStateFlow(DrawingUiState(noteId = noteId, isEditing = startInEditMode))
   val uiState: StateFlow<DrawingUiState> = _uiState.asStateFlow()
 
   private val _currentBrush =
@@ -569,8 +606,32 @@ class DrawingViewModel(
     viewModelScope.launch { noteRepository.appendNoteOcrText(noteId, transcript) }
   }
 
+  fun appendTranscriptToBodyAndOcr(transcript: String) {
+    val clean = transcript.trim()
+    if (clean.isEmpty()) return
+    val currentBody = _uiState.value.bodyText
+    val merged = if (currentBody.isBlank()) clean else "${currentBody.trimEnd()}\n\n$clean"
+    updateBodyText(merged)
+    viewModelScope.launch { noteRepository.appendNoteOcrText(noteId, clean) }
+  }
+
+  fun setAudioPlaybackSpeed(speed: Float) {
+    viewModelScope.launch { preferencesRepository.setAudioPlaybackSpeed(speed) }
+  }
+
+  fun setDictationLanguageCode(code: String) {
+    viewModelScope.launch { preferencesRepository.setDictationLanguageCode(code) }
+  }
+
+  fun renameAudioClip(clipId: String, newTitle: String) {
+    viewModelScope.launch { preferencesRepository.setAudioClipLabel(clipId, newTitle) }
+  }
+
   fun deleteAudioClip(clip: NoteAudioEntity) {
-    viewModelScope.launch { noteRepository.deleteAudioAttachment(clip.id) }
+    viewModelScope.launch {
+      noteRepository.deleteAudioAttachment(clip.id)
+      preferencesRepository.removeAudioClipLabel(clip.id)
+    }
   }
 
   fun onStrokesFinished(finishedStrokes: List<Stroke>) {
@@ -793,6 +854,7 @@ class DrawingViewModel(
             existingCategoryPaths = categoryPaths,
             existingTagNames = existingTags,
             conversationHistory = historyPairs,
+            preferredLanguageName = com.example.data.model.AppLanguage.fromCode(appLanguageCode.value).aiLanguageLabel,
           )
         )
 
@@ -874,12 +936,48 @@ class DrawingViewModel(
     viewModelScope.launch { noteRepository.detachTagFromNote(noteId, tagId) }
   }
 
+  fun addCustomTag(tagName: String) {
+    viewModelScope.launch { preferencesRepository.addCustomTag(tagName) }
+  }
+
+  fun removeCustomTag(tagName: String) {
+    viewModelScope.launch { preferencesRepository.removeCustomTag(tagName) }
+  }
+
   fun addOutgoingLink(targetNoteId: String) {
     viewModelScope.launch { noteRepository.addNoteLink(noteId, targetNoteId) }
   }
 
   fun removeOutgoingLink(targetNoteId: String) {
     viewModelScope.launch { noteRepository.removeNoteLink(noteId, targetNoteId) }
+  }
+
+  // View Mode (Read-Only) vs Edit Mode toggle
+  fun enterEditMode() {
+    _uiState.update { it.copy(isEditing = true) }
+  }
+
+  fun finishEditing() {
+    _uiState.update {
+      it.copy(
+        isEditing = false,
+        isEraserMode = false,
+        isTapeMode = false,
+      )
+    }
+    viewModelScope.launch {
+      persistCurrentStrokesSync()
+      noteRepository.updateNoteBodyText(noteId, _uiState.value.bodyText)
+      noteRepository.syncWikiLinks(noteId, _uiState.value.bodyText)
+    }
+  }
+
+  fun saveAllBeforeExit() {
+    viewModelScope.launch {
+      persistCurrentStrokesSync()
+      noteRepository.updateNoteBodyText(noteId, _uiState.value.bodyText)
+      noteRepository.syncWikiLinks(noteId, _uiState.value.bodyText)
+    }
   }
 
   // Rich Text, Checklist, Images, Reminders & Locks
@@ -1035,6 +1133,7 @@ class DrawingViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val geminiAiService: GeminiAiService,
     private val textureBitmapStore: AppTextureBitmapStore = AppTextureBitmapStore(),
+    private val startInEditMode: Boolean = false,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1044,6 +1143,7 @@ class DrawingViewModel(
         preferencesRepository = preferencesRepository,
         geminiAiService = geminiAiService,
         textureBitmapStore = textureBitmapStore,
+        startInEditMode = startInEditMode,
       ) as T
     }
   }

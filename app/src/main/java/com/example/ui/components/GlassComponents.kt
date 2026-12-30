@@ -141,6 +141,7 @@ fun GlassSurfaceCard(
       else baseModifier,
     shape = shape,
     color = fillColor,
+    contentColor = MaterialTheme.colorScheme.onSurface,
     border = BorderStroke(1.dp, borderBrush),
   ) {
     Box(content = content)

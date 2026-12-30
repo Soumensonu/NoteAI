@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppTextScale
@@ -32,6 +33,10 @@ class PreferencesRepository(private val context: Context) {
   private val defaultTemplateKey = stringPreferencesKey("default_paper_template")
   private val appLanguageKey = stringPreferencesKey("app_language_code")
   private val autoCheckUpdatesKey = booleanPreferencesKey("auto_check_updates_on_startup")
+  private val audioPlaybackSpeedKey = floatPreferencesKey("audio_playback_speed")
+  private val dictationLanguageKey = stringPreferencesKey("dictation_language_code")
+  private val audioClipLabelsKey = stringPreferencesKey("audio_clip_labels_json")
+  private val customTagsKey = stringPreferencesKey("custom_user_tags_json")
 
   val customFavoriteColors: Flow<List<Color>> =
     context.noteAiDataStore.data.map { prefs ->
@@ -79,6 +84,26 @@ class PreferencesRepository(private val context: Context) {
   val autoCheckUpdates: Flow<Boolean> =
     context.noteAiDataStore.data.map { prefs ->
       prefs[autoCheckUpdatesKey] ?: true
+    }
+
+  val audioPlaybackSpeed: Flow<Float> =
+    context.noteAiDataStore.data.map { prefs ->
+      (prefs[audioPlaybackSpeedKey] ?: 1.0f).coerceIn(0.5f, 2.0f)
+    }
+
+  val dictationLanguageCode: Flow<String?> =
+    context.noteAiDataStore.data.map { prefs ->
+      prefs[dictationLanguageKey]?.takeIf { it.isNotBlank() }
+    }
+
+  val audioClipLabels: Flow<Map<String, String>> =
+    context.noteAiDataStore.data.map { prefs ->
+      decodeStringMap(prefs[audioClipLabelsKey].orEmpty())
+    }
+
+  val customTags: Flow<List<String>> =
+    context.noteAiDataStore.data.map { prefs ->
+      decodeStringList(prefs[customTagsKey].orEmpty())
     }
 
   suspend fun saveFavoriteColor(color: Color) {
@@ -138,7 +163,115 @@ class PreferencesRepository(private val context: Context) {
     context.noteAiDataStore.edit { prefs -> prefs[autoCheckUpdatesKey] = enabled }
   }
 
+  suspend fun setAudioPlaybackSpeed(speed: Float) {
+    val clamped = speed.coerceIn(0.5f, 2.0f)
+    context.noteAiDataStore.edit { prefs -> prefs[audioPlaybackSpeedKey] = clamped }
+  }
+
+  suspend fun setDictationLanguageCode(code: String) {
+    context.noteAiDataStore.edit { prefs -> prefs[dictationLanguageKey] = code.trim() }
+  }
+
+  suspend fun setAudioClipLabel(clipId: String, label: String) {
+    val clean = label.trim()
+    context.noteAiDataStore.edit { prefs ->
+      val current = decodeStringMap(prefs[audioClipLabelsKey].orEmpty()).toMutableMap()
+      if (clean.isEmpty()) current.remove(clipId) else current[clipId] = clean
+      prefs[audioClipLabelsKey] = encodeStringMap(current)
+    }
+  }
+
+  suspend fun removeAudioClipLabel(clipId: String) {
+    context.noteAiDataStore.edit { prefs ->
+      val current = decodeStringMap(prefs[audioClipLabelsKey].orEmpty()).toMutableMap()
+      if (current.remove(clipId) != null) {
+        prefs[audioClipLabelsKey] = encodeStringMap(current)
+      }
+    }
+  }
+
+  suspend fun addCustomTag(rawName: String): String? {
+    val clean = normalizeTagName(rawName)
+    if (clean.isEmpty()) return null
+    var saved = clean
+    context.noteAiDataStore.edit { prefs ->
+      val current = decodeStringList(prefs[customTagsKey].orEmpty()).toMutableList()
+      val existing = current.firstOrNull { it.equals(clean, ignoreCase = true) }
+      if (existing != null) {
+        saved = existing
+      } else {
+        current.add(clean)
+        prefs[customTagsKey] = encodeStringList(current)
+      }
+    }
+    return saved
+  }
+
+  suspend fun removeCustomTag(rawName: String) {
+    val clean = normalizeTagName(rawName)
+    if (clean.isEmpty()) return
+    context.noteAiDataStore.edit { prefs ->
+      val current = decodeStringList(prefs[customTagsKey].orEmpty())
+      val filtered = current.filterNot { it.equals(clean, ignoreCase = true) }
+      if (filtered.size != current.size) {
+        prefs[customTagsKey] = encodeStringList(filtered)
+      }
+    }
+  }
+
+  private fun decodeStringMap(raw: String): Map<String, String> {
+    if (raw.isBlank()) return emptyMap()
+    return try {
+      val obj = org.json.JSONObject(raw)
+      buildMap {
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+          val k = keys.next()
+          val v = obj.optString(k, "").trim()
+          if (v.isNotEmpty()) put(k, v)
+        }
+      }
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
+
+  private fun encodeStringMap(map: Map<String, String>): String {
+    if (map.isEmpty()) return ""
+    val obj = org.json.JSONObject()
+    map.forEach { (k, v) -> obj.put(k, v) }
+    return obj.toString()
+  }
+
+  private fun decodeStringList(raw: String): List<String> {
+    if (raw.isBlank()) return emptyList()
+    return try {
+      val arr = org.json.JSONArray(raw)
+      buildList {
+        val seen = mutableSetOf<String>()
+        for (i in 0 until arr.length()) {
+          val clean = normalizeTagName(arr.optString(i, ""))
+          if (clean.isNotEmpty() && seen.add(clean.lowercase())) {
+            add(clean)
+          }
+        }
+      }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  private fun encodeStringList(list: List<String>): String {
+    if (list.isEmpty()) return ""
+    val arr = org.json.JSONArray()
+    list.forEach { arr.put(it) }
+    return arr.toString()
+  }
+
   companion object {
     private const val MAX_CUSTOM_COLORS = 8
+
+    fun normalizeTagName(raw: String): String =
+      raw.trim().trimStart('#').trim()
   }
 }

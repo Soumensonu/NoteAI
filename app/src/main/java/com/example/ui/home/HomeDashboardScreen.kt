@@ -95,10 +95,15 @@ import com.example.data.model.PinnedEntry
 import com.example.data.model.SearchFilter
 import com.example.data.sync.DriveSyncStatus
 import com.example.ui.components.CategoryBadgeIcon
+import com.example.ui.components.CustomTagDeleteDialog
 import com.example.ui.components.GlassSurfaceCard
+import com.example.ui.components.GlassTagChip
 import com.example.ui.components.SparkleBrandBadge
 import com.example.ui.components.formatNoteDate
+import com.example.ui.components.isCustomTagName
+import com.example.ui.components.mergeTagChoices
 import com.example.ui.components.parseHexColor
+import com.example.ui.components.resolveAccentForTheme
 import com.example.ui.theme.LocalNoteAiVisuals
 
 @Composable
@@ -127,6 +132,7 @@ fun HomeDashboardScreen(
   onQuickTextNote: () -> Unit,
   onOpenStickyNotes: () -> Unit = {},
   onOpenRecycleBin: () -> Unit = {},
+  onRemoveCustomTag: (String) -> Unit = {},
   onCloudSyncClick: () -> Unit,
   onProfileClick: () -> Unit,
   modifier: Modifier = Modifier,
@@ -137,6 +143,7 @@ fun HomeDashboardScreen(
     uiState.searchQuery.isNotBlank() || uiState.searchFilter != SearchFilter.ALL
 
   var showFilterMenu by remember { mutableStateOf(false) }
+  var pendingDeleteTag by remember { mutableStateOf<String?>(null) }
 
   Box(
     modifier =
@@ -413,6 +420,39 @@ fun HomeDashboardScreen(
         }
       }
 
+      if (uiState.searchFilter == SearchFilter.TAGS) {
+        item(key = "home_tag_filter_strip") {
+          val allTagChoices =
+            remember(uiState.customTags, uiState.tags) {
+              mergeTagChoices(
+                customTags = uiState.customTags,
+                existingRoomTags = uiState.tags.map { it.name },
+              )
+            }
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            allTagChoices.forEach { tagName ->
+              val isSelected = uiState.searchQuery.trim().equals(tagName, ignoreCase = true)
+              val isCustom = isCustomTagName(tagName, uiState.customTags)
+              GlassTagChip(
+                label = "#$tagName",
+                selected = isSelected,
+                isCustom = isCustom,
+                onClick = {
+                  focusManager.clearFocus()
+                  onSearchQueryChange(if (isSelected) "" else tagName)
+                },
+                onDeleteCustom = if (isCustom) ({ pendingDeleteTag = tagName }) else null,
+                modifier = Modifier.testTag("home_tag_pill_${tagName.lowercase()}"),
+              )
+            }
+          }
+        }
+      }
+
       if (isSearchingOrFiltering) {
         val matchingCats = uiState.filteredCategories
         val matchingNotes = uiState.filteredNotes
@@ -602,6 +642,20 @@ fun HomeDashboardScreen(
         }
       }
     }
+  }
+
+  pendingDeleteTag?.let { tagToRemove ->
+    CustomTagDeleteDialog(
+      tagName = tagToRemove,
+      onDismiss = { pendingDeleteTag = null },
+      onConfirm = {
+        onRemoveCustomTag(tagToRemove)
+        if (uiState.searchQuery.trim().equals(tagToRemove, ignoreCase = true)) {
+          onSearchQueryChange("")
+        }
+        pendingDeleteTag = null
+      },
+    )
   }
 }
 
@@ -905,7 +959,9 @@ private fun CategoryTreeBranch(
     targetValue = if (isExpanded) 90f else 0f,
     label = "tree_chevron",
   )
+  val visuals = LocalNoteAiVisuals.current
   val accentColor = parseHexColor(node.category.colorHex)
+  val displayAccent = resolveAccentForTheme(accentColor, visuals.isDark)
   var showMenu by remember { mutableStateOf(false) }
 
   GlassSurfaceCard(
@@ -972,12 +1028,12 @@ private fun CategoryTreeBranch(
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Surface(
               shape = RoundedCornerShape(50),
-              color = accentColor.copy(alpha = 0.14f),
+              color = displayAccent.copy(alpha = if (visuals.isDark) 0.22f else 0.14f),
             ) {
               Text(
                 text = "${node.totalNoteCount} ${if (node.totalNoteCount == 1) "note" else "notes"}",
                 style = MaterialTheme.typography.labelSmall,
-                color = accentColor,
+                color = displayAccent,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
               )
             }
@@ -1004,7 +1060,7 @@ private fun CategoryTreeBranch(
           ) {
             Icon(
               imageVector = Icons.Outlined.MoreVert,
-              contentDescription = "Category options",
+              contentDescription = "Folder options",
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(20.dp),
             )
@@ -1012,7 +1068,7 @@ private fun CategoryTreeBranch(
 
           DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
             DropdownMenuItem(
-              text = { Text("Add Subcategory") },
+              text = { Text("Add Subfolder") },
               leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp)) },
               onClick = {
                 showMenu = false
@@ -1144,6 +1200,9 @@ private fun FlatCategoryResultRow(
       Text(
         text = category.name,
         style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
       )
       IconButton(onClick = onTogglePin) {

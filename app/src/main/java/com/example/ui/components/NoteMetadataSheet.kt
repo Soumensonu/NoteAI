@@ -87,6 +87,7 @@ fun NoteMetadataSheet(
   allNotes: List<NoteItem>,
   allCategories: List<CategoryItem>,
   allTags: List<TagItem>,
+  customTags: List<String> = emptyList(),
   outgoingLinks: List<NoteLinkItem>,
   backlinks: List<NoteLinkItem>,
   onRename: (String) -> Unit,
@@ -96,6 +97,8 @@ fun NoteMetadataSheet(
   onToggleLock: ((Boolean) -> Unit)? = null,
   onAttachTag: (String) -> Unit,
   onDetachTag: (Long) -> Unit,
+  onAddCustomTag: (String) -> Unit = {},
+  onRemoveCustomTag: (String) -> Unit = {},
   onAddLink: (targetNoteId: String) -> Unit,
   onRemoveLink: (targetNoteId: String) -> Unit,
   onNavigateToNote: (String) -> Unit,
@@ -105,7 +108,6 @@ fun NoteMetadataSheet(
   val focusManager = LocalFocusManager.current
 
   var titleDraft by remember(note.id, note.title) { mutableStateOf(note.title) }
-  var newTagText by remember { mutableStateOf("") }
   var showCategoryPicker by remember { mutableStateOf(false) }
   var showLinkPicker by remember { mutableStateOf(false) }
 
@@ -114,16 +116,7 @@ fun NoteMetadataSheet(
   val activeCategoryLabel =
     note.categoryId?.let { id ->
       CategoryHierarchyHelper.breadcrumbPath(id, allCategories).joinToString(" › ") { it.name }
-    } ?: "Uncategorized"
-
-  val attachedTagNames = remember(note.tags) { note.tags.map { it.name.lowercase() }.toSet() }
-  val quickSuggestions =
-    remember(allTags, attachedTagNames) {
-      (allTags.map { it.name } + SuggestedTagNames)
-        .distinctBy { it.lowercase() }
-        .filterNot { it.lowercase() in attachedTagNames }
-        .take(8)
-    }
+    } ?: "No Folder"
 
   val notesById = remember(allNotes) { allNotes.associateBy { it.id } }
   val linkedTargetIds = remember(outgoingLinks) { outgoingLinks.map { it.targetNoteId }.toSet() }
@@ -265,7 +258,7 @@ fun NoteMetadataSheet(
       // Category Picker
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-          text = "Category",
+          text = "Folder",
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -310,7 +303,7 @@ fun NoteMetadataSheet(
             onDismissRequest = { showCategoryPicker = false },
           ) {
             DropdownMenuItem(
-              text = { Text("Uncategorized") },
+              text = { Text("No Folder") },
               leadingIcon = {
                 Icon(Icons.Rounded.FolderOff, contentDescription = null, modifier = Modifier.size(18.dp))
               },
@@ -399,70 +392,17 @@ fun NoteMetadataSheet(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (note.tags.isNotEmpty()) {
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            note.tags.forEach { tag ->
-              InputChip(
-                selected = true,
-                onClick = { onDetachTag(tag.id) },
-                label = { Text("#${tag.name}") },
-                trailingIcon = {
-                  Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "Remove ${tag.name}",
-                    modifier = Modifier.size(15.dp),
-                  )
-                },
-              )
-            }
-          }
-        }
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          OutlinedTextField(
-            value = newTagText,
-            onValueChange = { newTagText = it },
-            placeholder = { Text("Add custom tag…") },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.weight(1f).testTag("metadata_tag_input"),
-          )
-          IconButton(
-            onClick = {
-              val trimmed = newTagText.trim()
-              if (trimmed.isNotEmpty()) {
-                onAttachTag(trimmed)
-                newTagText = ""
-                focusManager.clearFocus()
-              }
-            },
-            modifier = Modifier.testTag("metadata_add_tag_button"),
-          ) {
-            Icon(Icons.Rounded.Add, contentDescription = "Add tag")
-          }
-        }
-
-        if (quickSuggestions.isNotEmpty()) {
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-          ) {
-            quickSuggestions.forEach { suggestion ->
-              FilterChip(
-                selected = false,
-                onClick = { onAttachTag(suggestion) },
-                label = { Text("+ $suggestion") },
-              )
-            }
-          }
-        }
+        InlineTagPickerSection(
+          selectedTags = note.tags.map { it.name }.toSet(),
+          customTags = customTags,
+          existingRoomTags = allTags.map { it.name },
+          onToggleTag = { tagName ->
+            val attached = note.tags.firstOrNull { it.name.equals(tagName, ignoreCase = true) }
+            if (attached != null) onDetachTag(attached.id) else onAttachTag(tagName)
+          },
+          onAddCustomTag = onAddCustomTag,
+          onRemoveCustomTag = onRemoveCustomTag,
+        )
       }
 
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -6,12 +6,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -25,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -71,6 +75,7 @@ fun InkCanvasView(
   onToggleTapeReveal: (NoteTapeEntity) -> Unit = {},
   onDeleteTape: (String) -> Unit = {},
   onCanvasSizeMeasured: (Float, Float) -> Unit = { _, _ -> },
+  isReadOnly: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val textureStore = LocalTextureStore.current
@@ -115,6 +120,16 @@ fun InkCanvasView(
   val currentOnGetNextBrush by rememberUpdatedState(onGetNextBrush)
 
   var eraserCursorPos by remember { mutableStateOf<Offset?>(null) }
+  var zoomScale by remember { mutableFloatStateOf(1f) }
+  var panOffset by remember { mutableStateOf(Offset.Zero) }
+
+  // Reset zoom cleanly whenever switching into Edit Mode so ink coordinates match 1:1
+  LaunchedEffect(isReadOnly) {
+    if (!isReadOnly) {
+      zoomScale = 1f
+      panOffset = Offset.Zero
+    }
+  }
 
   Box(
     modifier =
@@ -124,6 +139,35 @@ fun InkCanvasView(
           if (size.width > 0 && size.height > 0) {
             onCanvasSizeMeasured(size.width.toFloat(), size.height.toFloat())
           }
+        }
+        .then(
+          if (isReadOnly) {
+            Modifier.pointerInput(Unit) {
+              detectTransformGestures { _, pan, zoom, _ ->
+                val nextScale = (zoomScale * zoom).coerceIn(1f, 3.5f)
+                zoomScale = nextScale
+                panOffset =
+                  if (nextScale <= 1.01f) {
+                    Offset.Zero
+                  } else {
+                    val maxPanX = (size.width * (nextScale - 1f)) / 2f
+                    val maxPanY = (size.height * (nextScale - 1f)) / 2f
+                    Offset(
+                      x = (panOffset.x + pan.x).coerceIn(-maxPanX, maxPanX),
+                      y = (panOffset.y + pan.y).coerceIn(-maxPanY, maxPanY),
+                    )
+                  }
+              }
+            }
+          } else {
+            Modifier
+          }
+        )
+        .graphicsLayer {
+          scaleX = zoomScale
+          scaleY = zoomScale
+          translationX = panOffset.x
+          translationY = panOffset.y
         }
         .testTag("ink_canvas_surface")
   ) {
@@ -195,55 +239,56 @@ fun InkCanvasView(
       }
     }
 
-    // Layer 2: Eraser gesture overlay OR low-latency wet ink composable (paused while creating tapes)
-    if (isEraserMode) {
-      Box(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .testTag("eraser_overlay")
-            .pointerInput(Unit) {
-              detectDragGestures(
-                onDragStart = { offset ->
-                  eraserCursorPos = offset
-                  currentOnEraseStart(offset.x, offset.y)
-                },
-                onDrag = { change, _ ->
-                  eraserCursorPos = change.position
-                  currentOnErase(change.position.x, change.position.y)
-                  change.consume()
-                },
-                onDragEnd = {
-                  eraserCursorPos = null
-                  currentOnEraseEnd()
-                },
-                onDragCancel = {
-                  eraserCursorPos = null
-                  currentOnEraseEnd()
-                },
-              )
-            },
-      )
-    } else if (!isTapeMode) {
-      key(cacheGen) {
-        InProgressStrokes(
-          defaultBrush = currentBrush,
-          nextBrush = { currentOnGetNextBrush() },
-          textureBitmapStore = textureStore,
-          onStrokesFinished = { finished ->
-            pendingStrokes = pendingStrokes + finished
-            currentOnStrokesFinished(finished)
-          },
+    // Layer 2: Eraser gesture overlay OR low-latency wet ink composable (disabled in Read-Only View Mode)
+    if (!isReadOnly) {
+      if (isEraserMode) {
+        Box(
+          modifier =
+            Modifier
+              .fillMaxSize()
+              .testTag("eraser_overlay")
+              .pointerInput(Unit) {
+                detectDragGestures(
+                  onDragStart = { offset ->
+                    eraserCursorPos = offset
+                    currentOnEraseStart(offset.x, offset.y)
+                  },
+                  onDrag = { change, _ ->
+                    eraserCursorPos = change.position
+                    currentOnErase(change.position.x, change.position.y)
+                    change.consume()
+                  },
+                  onDragEnd = {
+                    eraserCursorPos = null
+                    currentOnEraseEnd()
+                  },
+                  onDragCancel = {
+                    eraserCursorPos = null
+                    currentOnEraseEnd()
+                  },
+                )
+              },
         )
+      } else if (!isTapeMode) {
+        key(cacheGen) {
+          InProgressStrokes(
+            defaultBrush = currentBrush,
+            nextBrush = { currentOnGetNextBrush() },
+            textureBitmapStore = textureStore,
+            onStrokesFinished = { finished ->
+              pendingStrokes = pendingStrokes + finished
+              currentOnStrokesFinished(finished)
+            },
+          )
+        }
       }
     }
 
-    // Layer 3: Active Recall Tape strips (only each tape's bounds intercept taps/long-presses
-    // unless Tape Mode drag overlay is active)
+    // Layer 3: Active Recall Tape strips (tap to reveal still works smoothly in View Mode)
     TapeOverlayLayer(
       tapes = tapes,
-      isTapeMode = isTapeMode,
-      isEraserMode = isEraserMode,
+      isTapeMode = !isReadOnly && isTapeMode,
+      isEraserMode = !isReadOnly && isEraserMode,
       selectedColorHex = selectedTapeColorHex,
       onAddTape = onAddTape,
       onToggleReveal = onToggleTapeReveal,

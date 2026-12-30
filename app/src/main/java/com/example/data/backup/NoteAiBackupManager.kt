@@ -715,7 +715,7 @@ class NoteAiBackupManager(
         }
 
         BackupOperationResult.Success(
-          "Restored ${parsed.notes.size} notes, ${parsed.stickyNotes.size} sticky notes, ${parsed.categories.size} categories, and ${restoredAudioPaths.size} audio clips."
+          "Restored ${parsed.notes.size} notes, ${parsed.stickyNotes.size} sticky notes, ${parsed.categories.size} folders, and ${restoredAudioPaths.size} audio clips."
         )
       } catch (_: Exception) {
         BackupOperationResult.Failure("Restore failed safely; your backup file was not modified.")

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FolderOff
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.AlertDialog
@@ -41,7 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.CategoryDeletionImpact
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
+import com.example.ui.theme.LocalNoteAiVisuals
 
 @Composable
 fun CategoryEditorDialog(
@@ -64,12 +68,14 @@ fun CategoryEditorDialog(
   onDismiss: () -> Unit,
   onConfirm: (name: String, parentId: Long?, colorHex: String, iconKey: String) -> Unit,
 ) {
+  val visuals = LocalNoteAiVisuals.current
   val focusManager = LocalFocusManager.current
   var name by remember { mutableStateOf(initialName) }
   var parentId by remember { mutableStateOf(initialParentId) }
   var colorHex by remember { mutableStateOf(initialColorHex) }
   var iconKey by remember { mutableStateOf(initialIconKey) }
   var showParentDropdown by remember { mutableStateOf(false) }
+  var showCustomColorPicker by remember { mutableStateOf(false) }
 
   val treeNodes = remember(availableCategories) {
     CategoryHierarchyHelper.buildTree(availableCategories, emptyList())
@@ -80,19 +86,33 @@ fun CategoryEditorDialog(
   }
   val selectedParentName =
     parentId?.let { id -> availableCategories.firstOrNull { it.id == id }?.name }
-      ?: "Root (Reference Category)"
+      ?: "Root (Top-level Folder)"
+
+  val isPresetColor = remember(colorHex) {
+    AccentColorPalette.any { it.hex.equals(colorHex, ignoreCase = true) }
+  }
+  val activeRawAccent = parseHexColor(colorHex)
+  val activeDisplayAccent = resolveAccentForTheme(activeRawAccent, visuals.isDark)
 
   AlertDialog(
     onDismissRequest = onDismiss,
     shape = RoundedCornerShape(26.dp),
-    containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text(text = title, style = MaterialTheme.typography.headlineSmall) },
+    containerColor = if (visuals.isDark) Color(0xFF0E172B) else MaterialTheme.colorScheme.surface,
+    titleContentColor = MaterialTheme.colorScheme.onSurface,
+    textContentColor = MaterialTheme.colorScheme.onSurface,
+    title = {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+    },
     text = {
       Column(
         modifier =
           Modifier
             .fillMaxWidth()
-            .heightIn(max = 420.dp)
+            .heightIn(max = 440.dp)
             .verticalScroll(rememberScrollState())
             .clickable(
               interactionSource = remember { MutableInteractionSource() },
@@ -105,8 +125,8 @@ fun CategoryEditorDialog(
         OutlinedTextField(
           value = name,
           onValueChange = { name = it },
-          label = { Text("Category name") },
-          placeholder = { Text("e.g., Engineering, Design") },
+          label = { Text("Folder name") },
+          placeholder = { Text("e.g., Passwords, Study, Work") },
           singleLine = true,
           shape = RoundedCornerShape(14.dp),
           modifier = Modifier.fillMaxWidth().testTag("category_name_input"),
@@ -115,7 +135,7 @@ fun CategoryEditorDialog(
         if (allowParentSelection) {
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-              text = "Parent category",
+              text = "Parent folder",
               style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -131,7 +151,10 @@ fun CategoryEditorDialog(
                     }
                     .testTag("category_parent_picker"),
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color =
+                  if (visuals.isDark) Color(0xFF15213B)
+                  else MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
               ) {
                 Row(
@@ -142,6 +165,7 @@ fun CategoryEditorDialog(
                   Text(
                     text = selectedParentName,
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -160,7 +184,7 @@ fun CategoryEditorDialog(
                 onDismissRequest = { showParentDropdown = false },
               ) {
                 DropdownMenuItem(
-                  text = { Text("Root (Reference Category)") },
+                  text = { Text("Root (Top-level Folder)") },
                   leadingIcon = {
                     if (parentId == null) {
                       Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -200,20 +224,33 @@ fun CategoryEditorDialog(
           }
         }
 
-        // Accent Color Palette
+        // Accent Color Palette + Custom Rainbow Color Picker Button
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-            text = "Accent color",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "Accent color",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              text = colorHex.uppercase(),
+              style = MaterialTheme.typography.labelSmall,
+              color = activeDisplayAccent,
+            )
+          }
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
             AccentColorPalette.forEach { choice ->
               val isSelected = colorHex.equals(choice.hex, ignoreCase = true)
               val swatchColor = parseHexColor(choice.hex)
+              val checkTint = if (swatchColor.luminance() > 0.55f) Color.Black else Color.White
               Box(
                 modifier =
                   Modifier
@@ -230,7 +267,12 @@ fun CategoryEditorDialog(
                       .background(swatchColor)
                       .border(
                         width = if (isSelected) 2.5.dp else 1.dp,
-                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                        color =
+                          if (isSelected) {
+                            if (visuals.isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                          } else {
+                            Color.Transparent
+                          },
                         shape = CircleShape,
                       ),
                   contentAlignment = Alignment.Center,
@@ -239,17 +281,112 @@ fun CategoryEditorDialog(
                     Icon(
                       imageVector = Icons.Outlined.Check,
                       contentDescription = null,
-                      tint = Color.White,
+                      tint = checkTint,
                       modifier = Modifier.size(16.dp),
                     )
                   }
                 }
               }
             }
+
+            // Show active custom swatch if user picked a color outside presets
+            if (!isPresetColor) {
+              val checkTint = if (activeRawAccent.luminance() > 0.55f) Color.Black else Color.White
+              Box(
+                modifier =
+                  Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .clickable { showCustomColorPicker = true },
+                contentAlignment = Alignment.Center,
+              ) {
+                Box(
+                  modifier =
+                    Modifier
+                      .size(32.dp)
+                      .clip(CircleShape)
+                      .background(activeRawAccent)
+                      .border(
+                        width = 2.5.dp,
+                        color = if (visuals.isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                        shape = CircleShape,
+                      ),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = "Custom color selected",
+                    tint = checkTint,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+            }
+
+            // Rainbow Gradient "+" Custom Color Picker button
+            val rainbowSweep =
+              Brush.sweepGradient(
+                listOf(
+                  Color(0xFFFF4D6D),
+                  Color(0xFFFFB703),
+                  Color(0xFF22C55E),
+                  Color(0xFF06B6D4),
+                  Color(0xFF6366F1),
+                  Color(0xFFD946EF),
+                  Color(0xFFFF4D6D),
+                )
+              )
+            Box(
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .clip(CircleShape)
+                  .clickable {
+                    focusManager.clearFocus()
+                    showCustomColorPicker = true
+                  }
+                  .testTag("folder_custom_color_button"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Box(
+                modifier =
+                  Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(rainbowSweep)
+                    .border(
+                      width = 1.4.dp,
+                      color =
+                        if (visuals.isDark) Color.White.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.outline,
+                      shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+              ) {
+                Box(
+                  modifier =
+                    Modifier
+                      .size(22.dp)
+                      .clip(CircleShape)
+                      .background(
+                        if (visuals.isDark) Color(0xFF0E172B).copy(alpha = 0.85f)
+                        else Color.White.copy(alpha = 0.9f)
+                      ),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Custom color",
+                    tint = if (visuals.isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(15.dp),
+                  )
+                }
+              }
+            }
           }
         }
 
-        // Icon Picker
+        // Expanded Folder Icon Picker (includes security/privacy vault icons)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
             text = "Icon",
@@ -260,32 +397,35 @@ fun CategoryEditorDialog(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            val activeAccent = parseHexColor(colorHex)
             CategoryIconChoices.forEach { choice ->
               val isSelected = iconKey == choice.key
               Box(
                 modifier =
                   Modifier
                     .minimumInteractiveComponentSize()
-                    .size(42.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(
-                      if (isSelected) activeAccent.copy(alpha = 0.16f)
+                      if (isSelected) activeDisplayAccent.copy(alpha = if (visuals.isDark) 0.28f else 0.16f)
+                      else if (visuals.isDark) Color(0xFF15213B)
                       else MaterialTheme.colorScheme.surfaceContainerLow
                     )
                     .border(
-                      width = if (isSelected) 1.5.dp else 1.dp,
-                      color = if (isSelected) activeAccent else MaterialTheme.colorScheme.outlineVariant,
+                      width = if (isSelected) 2.dp else 1.dp,
+                      color =
+                        if (isSelected) activeDisplayAccent
+                        else MaterialTheme.colorScheme.outlineVariant,
                       shape = RoundedCornerShape(12.dp),
                     )
-                    .clickable { iconKey = choice.key },
+                    .clickable { iconKey = choice.key }
+                    .testTag("folder_icon_${choice.key}"),
                 contentAlignment = Alignment.Center,
               ) {
                 Icon(
                   imageVector = choice.icon,
                   contentDescription = choice.label,
-                  tint = if (isSelected) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(20.dp),
+                  tint = if (isSelected) activeDisplayAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(21.dp),
                 )
               }
             }
@@ -297,7 +437,7 @@ fun CategoryEditorDialog(
       Button(
         onClick = {
           focusManager.clearFocus()
-          onConfirm(name.trim().ifEmpty { "New Category" }, parentId, colorHex, iconKey)
+          onConfirm(name.trim().ifEmpty { "New Folder" }, parentId, colorHex, iconKey)
         },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.testTag("confirm_category_button"),
@@ -311,6 +451,17 @@ fun CategoryEditorDialog(
       }
     },
   )
+
+  if (showCustomColorPicker) {
+    CustomColorPickerDialog(
+      initialColorHex = colorHex,
+      onDismiss = { showCustomColorPicker = false },
+      onSelectColor = { pickedHex ->
+        colorHex = pickedHex
+        showCustomColorPicker = false
+      },
+    )
+  }
 }
 
 @Composable
@@ -320,6 +471,7 @@ fun MoveCategoryDialog(
   onDismiss: () -> Unit,
   onSelectParent: (Long?) -> Unit,
 ) {
+  val visuals = LocalNoteAiVisuals.current
   val excludedIds = remember(category, allCategories) {
     CategoryHierarchyHelper.collectSelfAndDescendantIds(category.id, allCategories)
   }
@@ -333,6 +485,9 @@ fun MoveCategoryDialog(
   AlertDialog(
     onDismissRequest = onDismiss,
     shape = RoundedCornerShape(24.dp),
+    containerColor = if (visuals.isDark) Color(0xFF0E172B) else MaterialTheme.colorScheme.surface,
+    titleContentColor = MaterialTheme.colorScheme.onSurface,
+    textContentColor = MaterialTheme.colorScheme.onSurface,
     title = { Text("Move \"${category.name}\"", style = MaterialTheme.typography.headlineSmall) },
     text = {
       Column(
@@ -349,6 +504,7 @@ fun MoveCategoryDialog(
           color =
             if (category.parentId == null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
             else MaterialTheme.colorScheme.surfaceContainerLow,
+          contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
           Row(
             modifier = Modifier.padding(12.dp),
@@ -356,7 +512,7 @@ fun MoveCategoryDialog(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Icon(Icons.Rounded.FolderOff, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text("Root (Reference Category)", style = MaterialTheme.typography.bodyMedium)
+            Text("Root (Top-level Folder)", style = MaterialTheme.typography.bodyMedium)
           }
         }
         options.forEach { (candidate, depth) ->
@@ -372,6 +528,7 @@ fun MoveCategoryDialog(
             color =
               if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
               else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
           ) {
             Row(
               modifier = Modifier.padding(12.dp),
@@ -407,29 +564,33 @@ fun DeleteCategoryDialog(
   onDismiss: () -> Unit,
   onConfirmDelete: () -> Unit,
 ) {
+  val visuals = LocalNoteAiVisuals.current
   val impactSummary = buildString {
     append("Delete \"$categoryName\"?")
     if (impact.subcategoryCount > 0 || impact.affectedNoteCount > 0) {
       append("\n\n")
       if (impact.subcategoryCount > 0) {
-        append("• ${impact.subcategoryCount} nested subcategor")
-        append(if (impact.subcategoryCount == 1) "y" else "ies")
+        append("• ${impact.subcategoryCount} nested subfolder")
+        append(if (impact.subcategoryCount == 1) "" else "s")
         append(" will be removed.\n")
       }
       if (impact.affectedNoteCount > 0) {
         append("• ${impact.affectedNoteCount} note")
         append(if (impact.affectedNoteCount == 1) "" else "s")
-        append(" will be safely kept under Uncategorized.")
+        append(" will be safely kept under No Folder.")
       }
     } else {
-      append(" This empty category will be removed.")
+      append(" This empty folder will be removed.")
     }
   }
 
   AlertDialog(
     onDismissRequest = onDismiss,
     shape = RoundedCornerShape(24.dp),
-    title = { Text("Delete category?", style = MaterialTheme.typography.headlineSmall) },
+    containerColor = if (visuals.isDark) Color(0xFF0E172B) else MaterialTheme.colorScheme.surface,
+    titleContentColor = MaterialTheme.colorScheme.onSurface,
+    textContentColor = MaterialTheme.colorScheme.onSurface,
+    title = { Text("Delete folder?", style = MaterialTheme.typography.headlineSmall) },
     text = { Text(impactSummary, style = MaterialTheme.typography.bodyMedium) },
     confirmButton = {
       TextButton(
