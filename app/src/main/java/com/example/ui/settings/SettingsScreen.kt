@@ -245,8 +245,8 @@ fun SettingsScreen(
               SettingsHubTile(
                 title = stringResource(R.string.settings_gemini_title),
                 subtitle =
-                  if (aiConfig.hasApiKey) "Connected • ${aiConfig.chatModel}"
-                  else "Add your Gemini API key",
+                  if (aiConfig.hasApiKey) "NoteAI Assistant • Powered by Gemini API (${aiConfig.chatModel})"
+                  else "Powered by Gemini API — add your key",
                 icon = Icons.Rounded.AutoAwesome,
                 accentColor = Color(0xFFD99632),
                 testTag = "settings_hub_gemini",

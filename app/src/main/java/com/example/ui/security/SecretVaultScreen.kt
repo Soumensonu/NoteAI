@@ -414,7 +414,7 @@ fun SecretVaultScreen(
                       allCategories.firstOrNull { it.id == cid }?.name
                     }
                     val subtitle = buildString {
-                      append(note.template.shortLabel)
+                      append(if (note.isRichPage) "Page" else note.template.shortLabel)
                       if (!sectionName.isNullOrBlank()) append(" • $sectionName")
                     }
                     VaultItemCard(

@@ -89,6 +89,8 @@ fun AudioNotesSheet(
   onAudioRecorded: (RecordedAudioResult) -> Unit,
   onRenameAudio: (String, String) -> Unit = { _, _ -> },
   onTranscribeAudio: (NoteAudioEntity) -> Unit,
+  onSummarizeAudio: ((NoteAudioEntity) -> Unit)? = null,
+  summarizingAudioId: String? = null,
   onAppendTranscriptToNote: (String) -> Unit,
   onDeleteAudio: (NoteAudioEntity) -> Unit,
   onClearError: () -> Unit,
@@ -102,6 +104,7 @@ fun AudioNotesSheet(
   var isRecording by remember { mutableStateOf(false) }
   var isPaused by remember { mutableStateOf(false) }
   var elapsedMs by remember { mutableLongStateOf(0L) }
+  var amplitudeSamples by remember { mutableStateOf<List<Float>>(emptyList()) }
   var localErrorMsg by remember { mutableStateOf<String?>(null) }
   var showSpeedDialog by remember { mutableStateOf(false) }
   var renamingClip by remember { mutableStateOf<NoteAudioEntity?>(null) }
@@ -122,6 +125,7 @@ fun AudioNotesSheet(
       isRecording = true
       isPaused = false
       elapsedMs = 0L
+      amplitudeSamples = emptyList()
     } else {
       localErrorMsg = context.getString(R.string.voice_note_start_failed)
     }
@@ -139,7 +143,8 @@ fun AudioNotesSheet(
   LaunchedEffect(isRecording, isPaused) {
     while (isRecording && !isPaused) {
       elapsedMs = recorder.currentElapsedMs()
-      delay(200L)
+      amplitudeSamples = (amplitudeSamples + recorder.currentAmplitudeNormalized()).takeLast(28)
+      delay(120L)
     }
   }
 
@@ -250,6 +255,7 @@ fun AudioNotesSheet(
           isPaused = isPaused,
           elapsedMs = elapsedMs,
           isVaulted = isVaultedNote,
+          amplitudeSamples = amplitudeSamples,
           onPauseResume = {
             if (isPaused) {
               if (recorder.resumeRecording()) isPaused = false
@@ -354,6 +360,8 @@ fun AudioNotesSheet(
               onOpenSpeedControls = { showSpeedDialog = true },
               onRequestRename = { renamingClip = clip },
               onTranscribeClick = { onTranscribeAudio(clip) },
+              onSummarizeClick = onSummarizeAudio?.let { cb -> { cb(clip) } },
+              isSummarizing = summarizingAudioId == clip.id,
               onAppendTranscript = onAppendTranscriptToNote,
               onDeleteClick = {
                 if (playerController.activeClipId == clip.id) playerController.stop()

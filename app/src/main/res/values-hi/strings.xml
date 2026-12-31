@@ -29,7 +29,7 @@
     <string name="filter_categories">सेक्शन</string>
     <string name="filter_tags">टैग</string>
     <string name="filter_pinned">पिन</string>
-    <string name="ai_chat_title">मेरी नोटबुक से पूछें</string>
+    <string name="ai_chat_title">NoteAI Assistant</string>
     <string name="ai_chat_placeholder">अपनी नोटबुक से पूछें…</string>
     <string name="ai_view_note">नोट देखें</string>
     <string name="ai_create_summary">सारांश बनाएं</string>

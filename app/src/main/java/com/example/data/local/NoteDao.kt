@@ -106,6 +106,18 @@ interface NoteDao {
   @Query("UPDATE notes SET is_locked = :isLocked, is_pinned = CASE WHEN :isLocked = 1 THEN 0 ELSE is_pinned END, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
   suspend fun updateNoteLocked(noteId: String, isLocked: Boolean, updatedAt: Long, syncStatus: String)
 
+  @Query("UPDATE notes SET rich_page_json = :richPageJson, body_text = :plainTextIndex, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
+  suspend fun updateRichPageJson(
+    noteId: String,
+    richPageJson: String,
+    plainTextIndex: String,
+    updatedAt: Long,
+    syncStatus: String,
+  )
+
+  @Query("SELECT * FROM notes WHERE parent_note_id = :parentNoteId AND is_trashed = 0 ORDER BY created_at ASC")
+  fun observeChildNotes(parentNoteId: String): Flow<List<NoteEntity>>
+
   @Query("UPDATE notes SET is_trashed = 1, trashed_at = :trashedAt, is_pinned = 0, reminder_at = NULL, updated_at = :trashedAt WHERE id = :noteId")
   suspend fun moveNoteToTrash(noteId: String, trashedAt: Long)
 

@@ -100,6 +100,7 @@ fun AiAssistantSheet(
   onApplySuggestedCategory: (String) -> Unit,
   onApplySuggestedTag: (String) -> Unit,
   onClearNoteChat: () -> Unit,
+  onOpenStudyKit: (() -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -216,6 +217,29 @@ fun AiAssistantSheet(
               selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ),
             modifier = Modifier.testTag("ai_chip_${action.name.lowercase()}"),
+          )
+        }
+        if (onOpenStudyKit != null) {
+          FilterChip(
+            selected = true,
+            onClick = {
+              onDismiss()
+              onOpenStudyKit()
+            },
+            label = { Text("Study Kit") },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = androidx.compose.ui.graphics.Color(0xFF8B5CF6).copy(alpha = 0.24f),
+              selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+              selectedLeadingIconColor = androidx.compose.ui.graphics.Color(0xFF22D3EE),
+            ),
+            modifier = Modifier.testTag("ai_chip_open_study_kit"),
           )
         }
       }
@@ -502,7 +526,7 @@ fun AiAssistantSheet(
           if (noteMessages.isEmpty()) {
             InfoCard(
               title = "Ask About This Page",
-              body = "Ask Gemini to explain sketches, diagrams, or math/science equations from this canvas. Conversation turns are saved to this note.",
+              body = "Ask NoteAI Assistant to explain sketches, diagrams, or math/science equations from this canvas. Conversation turns are saved to this note.",
             )
           } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

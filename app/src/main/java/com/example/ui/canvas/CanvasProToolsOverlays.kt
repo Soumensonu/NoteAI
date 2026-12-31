@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -420,6 +421,9 @@ data class LassoSelectionState(
   val isEmpty: Boolean
     get() = strokeIndices.isEmpty() && shapeIds.isEmpty() && textBoxIds.isEmpty() && imageIds.isEmpty() && tableIds.isEmpty()
 
+  val hasSelectionOrBounds: Boolean
+    get() = !isEmpty || bounds != null
+
   val totalCount: Int
     get() = strokeIndices.size + shapeIds.size + textBoxIds.size + imageIds.size + tableIds.size
 }
@@ -451,6 +455,7 @@ fun LassoSelectionOverlay(
   onRecolorSelection: (String) -> Unit,
   onDeleteSelection: () -> Unit,
   onClearSelection: () -> Unit,
+  onAskCircleAi: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   var loopPoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
@@ -507,9 +512,9 @@ fun LassoSelectionOverlay(
       }
     }
 
-    // Active selection dashed bounding box & floating action pill
+    // Active selection dashed bounding box & floating action pill (also supports PDF-only Circle AI bounds)
     val b = selection.bounds
-    if (!selection.isEmpty && b != null) {
+    if (selection.hasSelectionOrBounds && b != null) {
       val pad = 14f
       val boxLeft = b.left - pad + dragAccum.x
       val boxTop = b.top - pad + dragAccum.y
@@ -624,15 +629,47 @@ fun LassoSelectionOverlay(
               fontWeight = FontWeight.Bold,
               modifier = Modifier.padding(start = 6.dp, end = 4.dp),
             )
-            Icon(Icons.Outlined.OpenWith, contentDescription = "Drag to move", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
-            IconButton(onClick = onDuplicateSelection, modifier = Modifier.testTag("lasso_duplicate_btn")) {
-              Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", tint = Color.White, modifier = Modifier.size(18.dp))
+            // Glowing Circle AI pill (always shown on circled Ink or PDF region)
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = Color.Transparent,
+              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+              modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Brush.horizontalGradient(listOf(Color(0xFF0EA5E9), Color(0xFF8B5CF6))))
+                .clickable(onClick = onAskCircleAi)
+                .testTag("lasso_circle_ai_btn"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.AutoAwesome,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(14.dp),
+                )
+                Text(
+                  text = "Circle AI",
+                  color = Color.White,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
             }
-            IconButton(onClick = { showColorRow = true }, modifier = Modifier.testTag("lasso_color_btn")) {
-              Icon(Icons.Outlined.Palette, contentDescription = "Change color", tint = Color(0xFF67E8F9), modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onDeleteSelection, modifier = Modifier.testTag("lasso_delete_btn")) {
-              Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
+            if (!selection.isEmpty) {
+              IconButton(onClick = onDuplicateSelection, modifier = Modifier.testTag("lasso_duplicate_btn")) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", tint = Color.White, modifier = Modifier.size(18.dp))
+              }
+              IconButton(onClick = { showColorRow = true }, modifier = Modifier.testTag("lasso_color_btn")) {
+                Icon(Icons.Outlined.Palette, contentDescription = "Change color", tint = Color(0xFF67E8F9), modifier = Modifier.size(18.dp))
+              }
+              IconButton(onClick = onDeleteSelection, modifier = Modifier.testTag("lasso_delete_btn")) {
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
+              }
             }
             IconButton(onClick = onClearSelection, modifier = Modifier.testTag("lasso_close_btn")) {
               Icon(Icons.Outlined.Close, contentDescription = "Deselect", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_quick_capture_label">NoteAI Quick Capture</string>
+    <string name="widget_quick_capture_desc">1-tap shortcuts for Note, Rich Page, Ink, Voice &amp; Scan</string>
+    <string name="widget_pinned_note_label">NoteAI Pinned Note</string>
+    <string name="widget_pinned_note_desc">Pin a note or interactive checklist directly on your Home Screen</string>
+    <string name="widget_modern_sticky_label">NoteAI Sticky Card</string>
+    <string name="widget_modern_sticky_desc">Pin any chosen non-locked Sticky Note to your Home Screen</string>
+    <string name="widget_recent_notes_label">NoteAI Recent &amp; Search</string>
+    <string name="widget_recent_notes_desc">Quick Search, NoteAI Assistant &amp; your latest notes</string>
+    <string name="widget_flashcard_label">NoteAI Daily Flashcard</string>
+    <string name="widget_flashcard_desc">Flip &amp; review Study Kit flashcards right on your Home Screen</string>
+
+    <string name="widget_action_note">+ Note</string>
+    <string name="widget_action_page">+ Page</string>
+    <string name="widget_action_ink">+ Ink</string>
+    <string name="widget_action_mic">Mic</string>
+    <string name="widget_action_scan">Scan</string>
+    <string name="widget_action_search">Search</string>
+    <string name="widget_action_assistant">NoteAI</string>
+    <string name="widget_action_next">Next ›</string>
+    <string name="widget_action_tap_flip">Tap card to flip</string>
+    <string name="widget_question_label">QUESTION</string>
+    <string name="widget_answer_label">ANSWER</string>
+    <string name="widget_flashcard_empty_title">Create flashcards in NoteAI</string>
+    <string name="widget_flashcard_empty_body">Open Study Kit inside any note to generate flip cards.</string>
+    <string name="widget_recent_empty">No recent notes yet. Tap NoteAI to begin.</string>
+    <string name="widget_pinned_unavailable">Note unavailable or locked in Secret Vault</string>
+    <string name="widget_pinned_pick_hint">Tap to open NoteAI or reconfigure this widget.</string>
+    <string name="widget_sticky_unavailable">Sticky note unavailable or locked</string>
+</resources>

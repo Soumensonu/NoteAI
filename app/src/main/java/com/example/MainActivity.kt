@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -119,6 +120,10 @@ import com.example.ui.aichat.AiChatScreen
 import com.example.ui.canvas.DrawingCanvasScreen
 import com.example.ui.canvas.DrawingViewModel
 import com.example.ui.canvas.LocalTextureStore
+import com.example.ui.study.StudyKitSheet
+import com.example.ui.study.StudyToolKind
+import com.example.ui.widgets.WidgetContracts
+import com.example.ui.widgets.WidgetPrivacyFilter
 import com.example.ui.category.CategoryDetailScreen
 import com.example.ui.components.AnimatedSplashOverlay
 import com.example.ui.components.CategoryEditorDialog
@@ -132,6 +137,11 @@ import com.example.ui.home.CreateNoteDialog
 import com.example.ui.home.HomeDashboardScreen
 import com.example.ui.home.WorkspaceViewModel
 import com.example.ui.notebooks.NotebooksScreen
+import com.example.data.model.CreationMode
+import com.example.data.model.NoteType
+import com.example.data.model.RichPageJsonHelper
+import com.example.ui.richpage.RichPageEditorScreen
+import com.example.ui.richpage.RichPageViewModel
 import com.example.ui.security.AppLockScreen
 import com.example.ui.security.SecretVaultScreen
 import com.example.ui.security.VerifyPinDialog
@@ -154,6 +164,14 @@ data object WorkspaceRoute
 data class DrawingCanvasRoute(
   val noteId: String,
   val startInEditMode: Boolean = false,
+  val startInTextMode: Boolean = false,
+  val startInAudioSheet: Boolean = false,
+)
+
+@Serializable
+data class RichPageEditorRoute(
+  val noteId: String,
+  val startInEditMode: Boolean = false,
 )
 
 private enum class MainTab(@StringRes val labelRes: Int) {
@@ -164,10 +182,19 @@ private enum class MainTab(@StringRes val labelRes: Int) {
 }
 
 class MainActivity : AppCompatActivity() {
+  private val widgetIntentFlow = kotlinx.coroutines.flow.MutableStateFlow<Pair<Long, Intent>?>(null)
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    widgetIntentFlow.value = System.nanoTime() to intent
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     installSplashScreen()
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    intent?.let { widgetIntentFlow.value = System.nanoTime() to it }
 
     val appContainer = (application as NoteAiApplication).container
 
@@ -257,19 +284,137 @@ class MainActivity : AppCompatActivity() {
           androidx.compose.ui.platform.LocalLayoutDirection provides resolvedLayoutDirection,
         ) {
           val navController = rememberNavController()
-          val initialOpenStickyBoard = remember {
-            intent?.getBooleanExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_BOARD, false) == true
-          }
-          val initialOpenStickyId = remember {
-            intent?.getStringExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_ID)
-          }
-          val initialOpenNoteId = remember {
-            intent?.getStringExtra("extra_open_note_id")
+          val incomingWidgetEvent by widgetIntentFlow.collectAsStateWithLifecycle()
+          var pendingWorkspaceSignal by remember { mutableStateOf<Triple<Long, String, String?>?>(null) }
+
+          val rootScope = androidx.compose.runtime.rememberCoroutineScope()
+          fun navigateToNoteSmart(
+            noteId: String,
+            startInEditMode: Boolean,
+            startInTextMode: Boolean = false,
+            startInAudioSheet: Boolean = false,
+          ) {
+            rootScope.launch {
+              val target = withContext(Dispatchers.IO) {
+                appContainer.noteRepository.getNoteById(noteId)
+              }
+              if (target?.isRichPage == true) {
+                navController.navigate(RichPageEditorRoute(noteId = noteId, startInEditMode = startInEditMode))
+              } else {
+                navController.navigate(
+                  DrawingCanvasRoute(
+                    noteId = noteId,
+                    startInEditMode = startInEditMode,
+                    startInTextMode = startInTextMode,
+                    startInAudioSheet = startInAudioSheet,
+                  )
+                )
+              }
+            }
           }
 
-          LaunchedEffect(initialOpenNoteId) {
-            if (!initialOpenNoteId.isNullOrBlank()) {
-              navController.navigate(DrawingCanvasRoute(noteId = initialOpenNoteId))
+          fun openNoteSafelyFromWidget(noteId: String) {
+            rootScope.launch {
+              val allowed = withContext(Dispatchers.IO) {
+                val db = appContainer.database
+                val cats = db.categoryDao().getAllCategories()
+                val entity = db.noteDao().getNoteById(noteId)
+                WidgetPrivacyFilter.isNoteVisible(entity, cats)
+              }
+              if (allowed) {
+                navigateToNoteSmart(noteId, startInEditMode = false)
+              }
+            }
+          }
+
+          LaunchedEffect(incomingWidgetEvent) {
+            val event = incomingWidgetEvent ?: return@LaunchedEffect
+            val nonce = event.first
+            val srcIntent = event.second
+            val action = srcIntent.getStringExtra(WidgetContracts.EXTRA_WIDGET_ACTION)
+            val noteId = srcIntent.getStringExtra(WidgetContracts.EXTRA_OPEN_NOTE_ID)
+            val stickyId = srcIntent.getStringExtra(WidgetContracts.EXTRA_OPEN_STICKY_ID)
+              ?: srcIntent.getStringExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_ID)
+            val openStickyBoard =
+              srcIntent.getBooleanExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_BOARD, false)
+
+            when {
+              action == WidgetContracts.ACTION_NEW_SIMPLE_NOTE -> {
+                val created = withContext(Dispatchers.IO) {
+                  appContainer.noteRepository.createNote(
+                    title = "Untitled Note",
+                    template = com.example.data.model.PaperTemplate.BLANK,
+                    noteType = com.example.data.model.NoteType.STANDARD,
+                  )
+                }
+                navigateToNoteSmart(created.id, startInEditMode = true, startInTextMode = true)
+              }
+              action == WidgetContracts.ACTION_NEW_RICH_PAGE -> {
+                val created = withContext(Dispatchers.IO) {
+                  appContainer.noteRepository.createNote(
+                    title = "Untitled Page",
+                    template = com.example.data.model.PaperTemplate.BLANK,
+                    noteType = com.example.data.model.NoteType.RICH_PAGE,
+                  )
+                }
+                navigateToNoteSmart(created.id, startInEditMode = true)
+              }
+              action == WidgetContracts.ACTION_NEW_INK_CANVAS -> {
+                val created = withContext(Dispatchers.IO) {
+                  appContainer.noteRepository.createNote(
+                    title = "Ink Sketch",
+                    template = com.example.data.model.PaperTemplate.DOT_GRID,
+                    noteType = com.example.data.model.NoteType.STANDARD,
+                  )
+                }
+                navigateToNoteSmart(created.id, startInEditMode = true)
+              }
+              action == WidgetContracts.ACTION_VOICE_NOTE -> {
+                val created = withContext(Dispatchers.IO) {
+                  appContainer.noteRepository.createNote(
+                    title = "Voice Note",
+                    template = com.example.data.model.PaperTemplate.BLANK,
+                    noteType = com.example.data.model.NoteType.STANDARD,
+                  )
+                }
+                navigateToNoteSmart(
+                  created.id,
+                  startInEditMode = true,
+                  startInTextMode = true,
+                  startInAudioSheet = true,
+                )
+              }
+              action == WidgetContracts.ACTION_SCAN_NOTE ||
+                action == WidgetContracts.ACTION_OPEN_FLASHCARDS ||
+                action == WidgetContracts.ACTION_OPEN_SEARCH ||
+                action == WidgetContracts.ACTION_OPEN_ASSISTANT -> {
+                navController.popBackStack(WorkspaceRoute, inclusive = false)
+                pendingWorkspaceSignal = Triple(nonce, action, null)
+              }
+              action == WidgetContracts.ACTION_OPEN_STICKY || openStickyBoard -> {
+                val safeStickyId =
+                  if (!stickyId.isNullOrBlank()) {
+                    withContext(Dispatchers.IO) {
+                      val st = appContainer.database.stickyNoteDao().getById(stickyId)
+                      if (st != null && !st.isLocked && !st.isTrashed) st.id else null
+                    }
+                  } else {
+                    null
+                  }
+                navController.popBackStack(WorkspaceRoute, inclusive = false)
+                pendingWorkspaceSignal = Triple(nonce, WidgetContracts.ACTION_OPEN_STICKY, safeStickyId)
+              }
+              !noteId.isNullOrBlank() -> {
+                openNoteSafelyFromWidget(noteId)
+              }
+            }
+            if (action != null || !noteId.isNullOrBlank() || openStickyBoard) {
+              srcIntent.removeExtra(WidgetContracts.EXTRA_WIDGET_ACTION)
+              srcIntent.removeExtra(WidgetContracts.EXTRA_OPEN_NOTE_ID)
+              srcIntent.removeExtra(WidgetContracts.EXTRA_OPEN_STICKY_ID)
+              srcIntent.removeExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_BOARD)
+              srcIntent.removeExtra(StickyNoteWidgetProvider.EXTRA_OPEN_STICKY_ID)
+              widgetIntentFlow.value = null
             }
           }
 
@@ -300,14 +445,13 @@ class MainActivity : AppCompatActivity() {
 
                 WorkspaceShellScreen(
                   viewModel = workspaceViewModel,
-                  initialOpenStickyBoard = initialOpenStickyBoard,
-                  initialOpenStickyId = initialOpenStickyId,
-                  onOpenNote = { noteId ->
-                    navController.navigate(DrawingCanvasRoute(noteId = noteId, startInEditMode = false))
-                  },
-                  onOpenNewNote = { noteId ->
-                    navController.navigate(DrawingCanvasRoute(noteId = noteId, startInEditMode = true))
-                  },
+                  widgetSignal = pendingWorkspaceSignal,
+                  onConsumeWidgetSignal = { pendingWorkspaceSignal = null },
+                  aiConfigStorage = appContainer.aiConfigStorage,
+                  geminiApiClient = appContainer.geminiApiClient,
+                  noteRepository = appContainer.noteRepository,
+                  onOpenNote = { noteId -> navigateToNoteSmart(noteId, startInEditMode = false) },
+                  onOpenNewNote = { noteId -> navigateToNoteSmart(noteId, startInEditMode = true) },
                   onExitApp = { finish() },
                 )
               }
@@ -325,13 +469,40 @@ class MainActivity : AppCompatActivity() {
                         geminiAiService = appContainer.geminiAiService,
                         textureBitmapStore = appContainer.textureBitmapStore,
                         startInEditMode = route.startInEditMode,
+                        startInTextMode = route.startInTextMode,
+                        startInAudioSheet = route.startInAudioSheet,
                       ),
                   )
                 DrawingCanvasScreen(
                   viewModel = drawingViewModel,
                   onNavigateBack = { navController.popBackStack() },
                   onNavigateToNote = { linkedNoteId ->
-                    navController.navigate(DrawingCanvasRoute(noteId = linkedNoteId, startInEditMode = false))
+                    navigateToNoteSmart(linkedNoteId, startInEditMode = false)
+                  },
+                  aiConfigStorage = appContainer.aiConfigStorage,
+                  geminiApiClient = appContainer.geminiApiClient,
+                  noteRepository = appContainer.noteRepository,
+                )
+              }
+
+              composable<RichPageEditorRoute> { backStackEntry ->
+                val route: RichPageEditorRoute = backStackEntry.toRoute()
+                val richPageViewModel: RichPageViewModel =
+                  viewModel(
+                    key = "richpage_${route.noteId}",
+                    factory =
+                      RichPageViewModel.Factory(
+                        noteId = route.noteId,
+                        noteRepository = appContainer.noteRepository,
+                        geminiAiService = appContainer.geminiAiService,
+                        startInEditMode = route.startInEditMode,
+                      ),
+                  )
+                RichPageEditorScreen(
+                  viewModel = richPageViewModel,
+                  onNavigateBack = { navController.popBackStack() },
+                  onNavigateToNote = { linkedNoteId ->
+                    navigateToNoteSmart(linkedNoteId, startInEditMode = false)
                   },
                 )
               }
@@ -360,8 +531,11 @@ class MainActivity : AppCompatActivity() {
 @Composable
 private fun WorkspaceShellScreen(
   viewModel: WorkspaceViewModel,
-  initialOpenStickyBoard: Boolean = false,
-  initialOpenStickyId: String? = null,
+  widgetSignal: Triple<Long, String, String?>? = null,
+  onConsumeWidgetSignal: () -> Unit = {},
+  aiConfigStorage: com.example.data.local.AiConfigStorage? = null,
+  geminiApiClient: com.example.data.remote.GeminiApiClient? = null,
+  noteRepository: com.example.data.repository.NoteRepository? = null,
   onOpenNote: (String) -> Unit,
   onOpenNewNote: (String) -> Unit = onOpenNote,
   onExitApp: () -> Unit,
@@ -461,7 +635,10 @@ private fun WorkspaceShellScreen(
   // Active Sheets / Dialogs
   var showCreateChoiceSheet by remember { mutableStateOf(false) }
   var showCreateNoteDialog by remember { mutableStateOf(false) }
+  var showStudyKitSheet by remember { mutableStateOf(false) }
+  var studyKitInitialTool by remember { mutableStateOf(StudyToolKind.HUB) }
   var createNoteInitialCategoryId by remember { mutableStateOf<Long?>(null) }
+  var createNoteInitialMode by remember { mutableStateOf(CreationMode.SIMPLE_NOTE) }
   var showCategoryEditor by remember { mutableStateOf(false) }
   var editingCategory by remember { mutableStateOf<CategoryItem?>(null) }
   var createCategoryParentId by remember { mutableStateOf<Long?>(null) }
@@ -472,10 +649,41 @@ private fun WorkspaceShellScreen(
   var showAccountSheet by remember { mutableStateOf(false) }
   var showRecycleBin by remember { mutableStateOf(false) }
   var showSecretVault by remember { mutableStateOf(false) }
-  var showStickyOverlay by remember { mutableStateOf(initialOpenStickyBoard) }
-  var deepLinkStickyId by remember { mutableStateOf(initialOpenStickyId) }
+  var showStickyOverlay by remember { mutableStateOf(false) }
+  var deepLinkStickyId by remember { mutableStateOf<String?>(null) }
   var pendingUnlockNote by remember { mutableStateOf<NoteItem?>(null) }
   var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+  LaunchedEffect(widgetSignal) {
+    val signal = widgetSignal ?: return@LaunchedEffect
+    when (signal.second) {
+      WidgetContracts.ACTION_OPEN_SEARCH -> {
+        currentTab = MainTab.HOME
+        showStickyOverlay = false
+      }
+      WidgetContracts.ACTION_OPEN_ASSISTANT -> {
+        currentTab = MainTab.AI_CHAT
+        showStickyOverlay = false
+      }
+      WidgetContracts.ACTION_SCAN_NOTE -> {
+        currentTab = MainTab.AI_CHAT
+        showStickyOverlay = false
+        studyKitInitialTool = StudyToolKind.HANDWRITTEN_SCAN
+        showStudyKitSheet = true
+      }
+      WidgetContracts.ACTION_OPEN_FLASHCARDS -> {
+        currentTab = MainTab.AI_CHAT
+        showStickyOverlay = false
+        studyKitInitialTool = StudyToolKind.FLASHCARDS
+        showStudyKitSheet = true
+      }
+      WidgetContracts.ACTION_OPEN_STICKY -> {
+        deepLinkStickyId = signal.third
+        showStickyOverlay = true
+      }
+    }
+    onConsumeWidgetSignal()
+  }
 
   fun notifyMovedToVault() {
     scope.launch {
@@ -855,7 +1063,7 @@ private fun WorkspaceShellScreen(
             },
           )
 
-        MainTab.AI_CHAT ->
+        MainTab.AI_CHAT -> {
           AiChatScreen(
             messages = chatMessages,
             notes = uiState.notes,
@@ -871,7 +1079,49 @@ private fun WorkspaceShellScreen(
             onDismissError = viewModel::dismissChatError,
             onOpenSettings = { currentTab = MainTab.SETTINGS },
             onOpenNote = onOpenNote,
+            onOpenStudyKit =
+              if (aiConfigStorage != null && geminiApiClient != null && noteRepository != null) {
+                {
+                  studyKitInitialTool = StudyToolKind.HUB
+                  showStudyKitSheet = true
+                }
+              } else {
+                null
+              },
           )
+
+          if (showStudyKitSheet && aiConfigStorage != null && geminiApiClient != null && noteRepository != null) {
+            val focusedNote =
+              chatContextNoteId?.let { id -> uiState.notes.firstOrNull { it.id == id && !it.isLocked } }
+            val focusedContext =
+              buildString {
+                if (focusedNote != null) {
+                  if (focusedNote.bodyText.isNotBlank()) append(focusedNote.bodyText.trim())
+                  if (focusedNote.ocrText.isNotBlank()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append(focusedNote.ocrText.trim())
+                  }
+                }
+              }
+            StudyKitSheet(
+              noteTitle = focusedNote?.title.orEmpty(),
+              noteContextText = focusedContext,
+              appLanguageCode = uiState.appLanguageCode,
+              aiConfigStorage = aiConfigStorage,
+              geminiApiClient = geminiApiClient,
+              noteRepository = noteRepository,
+              initialTool = studyKitInitialTool,
+              isLockedContext = focusedNote?.isLocked ?: false,
+              sourceNoteId = focusedNote?.id.orEmpty(),
+              onOpenCreatedNote = onOpenNewNote,
+              onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+              onDismiss = {
+                showStudyKitSheet = false
+                studyKitInitialTool = StudyToolKind.HUB
+              },
+            )
+          }
+        }
 
         MainTab.SETTINGS ->
           SettingsScreen(
@@ -974,6 +1224,17 @@ private fun WorkspaceShellScreen(
       onDismiss = { showCreateChoiceSheet = false },
       onNewNote = {
         createNoteInitialCategoryId = selectedCategoryId
+        createNoteInitialMode = CreationMode.SIMPLE_NOTE
+        showCreateNoteDialog = true
+      },
+      onNewInkCanvas = {
+        createNoteInitialCategoryId = selectedCategoryId
+        createNoteInitialMode = CreationMode.INK_CANVAS
+        showCreateNoteDialog = true
+      },
+      onNewRichPage = {
+        createNoteInitialCategoryId = selectedCategoryId
+        createNoteInitialMode = CreationMode.RICH_PAGE
         showCreateNoteDialog = true
       },
       onImportPdf = {
@@ -1090,6 +1351,7 @@ private fun WorkspaceShellScreen(
       existingTags = uiState.tags,
       customTags = uiState.customTags,
       initialCategoryId = createNoteInitialCategoryId,
+      initialMode = createNoteInitialMode,
       defaultTemplate = uiState.defaultPaperTemplate,
       onQuickCreateCategory = { name, colorHex ->
         viewModel.createCategory(
@@ -1102,8 +1364,14 @@ private fun WorkspaceShellScreen(
       onAddCustomTag = viewModel::addCustomTag,
       onRemoveCustomTag = viewModel::removeCustomTag,
       onDismiss = { showCreateNoteDialog = false },
-      onCreate = { title, template, categoryId, coverColor, tagNames, initialBodyText, initialChecklistJson ->
+      onCreate = { title, template, categoryId, coverColor, tagNames, initialBodyText, initialChecklistJson, noteType ->
         showCreateNoteDialog = false
+        val starterRichJson =
+          if (noteType == NoteType.RICH_PAGE) {
+            RichPageJsonHelper.encode(RichPageJsonHelper.starterDocument(title))
+          } else {
+            ""
+          }
         viewModel.createNote(
           title = title,
           template = template,
@@ -1112,6 +1380,8 @@ private fun WorkspaceShellScreen(
           initialTagNames = tagNames,
           initialBodyText = initialBodyText,
           initialChecklistJson = initialChecklistJson,
+          noteType = noteType,
+          initialRichPageJson = starterRichJson,
           onCreated = onOpenNewNote,
         )
       },

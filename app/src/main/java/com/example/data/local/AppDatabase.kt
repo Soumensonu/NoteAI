@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     NoteAudioEntity::class,
     StickyNoteEntity::class,
   ],
-  version = 7,
+  version = 8,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -402,6 +402,36 @@ abstract class AppDatabase : RoomDatabase() {
         }
       }
 
+    /**
+     * Non-destructive migration from Room v7 to v8.
+     * Adds `note_type`, `parent_note_id`, and `rich_page_json` to `notes`
+     * to support the dedicated Mini Notion Rich Page editor and sub-pages
+     * while leaving all existing Simple Notes and Ink Canvas notes untouched.
+     */
+    val MIGRATION_7_8: Migration =
+      object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          fun addColumnIfMissing(column: String, definition: String) {
+            var exists = false
+            db.query("PRAGMA table_info(`notes`)").use { cursor ->
+              val nameIdx = cursor.getColumnIndex("name")
+              while (cursor.moveToNext()) {
+                if (nameIdx >= 0 && cursor.getString(nameIdx) == column) {
+                  exists = true
+                  break
+                }
+              }
+            }
+            if (!exists) {
+              db.execSQL("ALTER TABLE `notes` ADD COLUMN `$column` $definition")
+            }
+          }
+          addColumnIfMissing("note_type", "TEXT NOT NULL DEFAULT 'STANDARD'")
+          addColumnIfMissing("parent_note_id", "TEXT DEFAULT NULL")
+          addColumnIfMissing("rich_page_json", "TEXT NOT NULL DEFAULT ''")
+        }
+      }
+
     @Volatile private var instance: AppDatabase? = null
 
     fun getInstance(context: Context): AppDatabase {
@@ -420,6 +450,7 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_4_5,
                 MIGRATION_5_6,
                 MIGRATION_6_7,
+                MIGRATION_7_8,
               )
               .build()
               .also { instance = it }

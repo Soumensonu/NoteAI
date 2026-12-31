@@ -74,6 +74,9 @@ interface NoteRepository {
     initialTagNames: List<String> = emptyList(),
     initialBodyText: String = "",
     initialChecklistJson: String = "[]",
+    noteType: com.example.data.model.NoteType = com.example.data.model.NoteType.STANDARD,
+    parentNoteId: String? = null,
+    initialRichPageJson: String = "",
   ): NoteItem
   suspend fun renameNote(noteId: String, newTitle: String)
   suspend fun updateNoteTemplate(noteId: String, template: PaperTemplate)
@@ -87,6 +90,8 @@ interface NoteRepository {
   suspend fun updateNoteImagePaths(noteId: String, imagePathsJson: String)
   suspend fun updateNoteReminder(noteId: String, reminderAt: Long?)
   suspend fun updateNoteLocked(noteId: String, isLocked: Boolean)
+  suspend fun updateRichPageJson(noteId: String, richPageJson: String, plainTextIndex: String)
+  fun observeChildNotes(parentNoteId: String): Flow<List<NoteItem>>
   suspend fun moveNoteToTrash(noteId: String)
   suspend fun restoreNoteFromTrash(noteId: String)
   suspend fun deleteNote(noteId: String)
@@ -260,11 +265,14 @@ class OfflineFirstNoteRepository(
     initialTagNames: List<String>,
     initialBodyText: String,
     initialChecklistJson: String,
+    noteType: com.example.data.model.NoteType,
+    parentNoteId: String?,
+    initialRichPageJson: String,
   ): NoteItem =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
       val noteId = UUID.randomUUID().toString()
-      val trimmedTitle = title.trim().ifEmpty { "Untitled Note" }
+      val trimmedTitle = title.trim().ifEmpty { if (noteType == com.example.data.model.NoteType.RICH_PAGE) "Untitled Page" else "Untitled Note" }
       val initialStatus = if (remoteSync.isCloudEnabled) SyncStatus.PENDING else SyncStatus.LOCAL
 
       val noteEntity =
@@ -280,6 +288,9 @@ class OfflineFirstNoteRepository(
           bodyText = initialBodyText,
           checklistJson = initialChecklistJson.ifBlank { "[]" },
           audioPath = null,
+          noteType = noteType.name,
+          parentNoteId = parentNoteId,
+          richPageJson = initialRichPageJson,
           syncStatus = initialStatus.name,
           createdAt = now,
           updatedAt = now,
@@ -1003,6 +1014,21 @@ class OfflineFirstNoteRepository(
 
   private fun pageIdFor(noteId: String, pageIndex: Int): String = "${noteId}_p$pageIndex"
 
+  override suspend fun updateRichPageJson(
+    noteId: String,
+    richPageJson: String,
+    plainTextIndex: String,
+  ) {
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      val status = if (remoteSync.isCloudEnabled) SyncStatus.PENDING else SyncStatus.LOCAL
+      noteDao.updateRichPageJson(noteId, richPageJson, plainTextIndex, now, status.name)
+    }
+  }
+
+  override fun observeChildNotes(parentNoteId: String): Flow<List<NoteItem>> =
+    noteDao.observeChildNotes(parentNoteId).map { list -> list.map { it.toDomain() } }
+
   private fun NoteEntity.toDomain(tags: List<TagItem> = emptyList()): NoteItem =
     NoteItem(
       id = id,
@@ -1022,6 +1048,11 @@ class OfflineFirstNoteRepository(
       trashedAt = trashedAt,
       reminderAt = reminderAt,
       isLocked = isLocked,
+      noteType =
+        runCatching { com.example.data.model.NoteType.valueOf(noteType) }
+          .getOrDefault(com.example.data.model.NoteType.STANDARD),
+      parentNoteId = parentNoteId,
+      richPageJson = richPageJson,
       syncStatus = SyncStatus.fromNameOrDefault(syncStatus),
       createdAt = createdAt,
       updatedAt = updatedAt,

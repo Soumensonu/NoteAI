@@ -118,11 +118,27 @@ import java.io.FileOutputStream
 import java.util.UUID
 import kotlinx.coroutines.launch
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.example.data.local.AiConfigStorage
+import com.example.data.remote.GeminiApiClient
+import com.example.data.repository.NoteRepository
+import com.example.ui.study.StudyKitSheet
+
 @Composable
 fun DrawingCanvasScreen(
   viewModel: DrawingViewModel,
   onNavigateBack: () -> Unit,
   onNavigateToNote: (String) -> Unit = {},
+  aiConfigStorage: AiConfigStorage? = null,
+  geminiApiClient: GeminiApiClient? = null,
+  noteRepository: NoteRepository? = null,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -143,11 +159,15 @@ fun DrawingCanvasScreen(
   val dictationLanguageCode by viewModel.dictationLanguageCode.collectAsStateWithLifecycle()
   val audioClipLabels by viewModel.audioClipLabels.collectAsStateWithLifecycle()
   val customTags by viewModel.customTags.collectAsStateWithLifecycle()
+  val strokeStabilization by viewModel.strokeStabilization.collectAsStateWithLifecycle()
+  val favoritePenPresets by viewModel.favoritePenPresets.collectAsStateWithLifecycle()
+  val clipboardManager = LocalClipboardManager.current
 
   var showOverflowMenu by remember { mutableStateOf(false) }
   var showClearConfirm by remember { mutableStateOf(false) }
   var showPdfExportDialog by remember { mutableStateOf(false) }
   var showReminderDialog by remember { mutableStateOf(false) }
+  var showStudyKitSheet by remember { mutableStateOf(false) }
   var pendingExportOptions by remember { mutableStateOf(Triple(false, true, false)) }
   var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
@@ -309,6 +329,7 @@ fun DrawingCanvasScreen(
         onRecolorLassoSelection = viewModel::recolorLassoSelection,
         onDeleteLassoSelection = viewModel::deleteLassoSelection,
         onClearLassoSelection = viewModel::clearLassoSelection,
+        onAskCircleAi = viewModel::askCircleAiOnSelection,
         isPointerMode = uiState.isPointerMode,
         laserColorHex = uiState.laserColorHex,
         currentBrush = currentBrush,
@@ -1110,12 +1131,17 @@ fun DrawingCanvasScreen(
           dictationLanguageCode = dictationLanguageCode,
           isAiConfigured = viewModel.isAiConfigured,
           transcribingAudioId = uiState.transcribingAudioId,
+          summarizingAudioId = uiState.summarizingAudioId,
           audioError = uiState.audioError,
           onPlaybackSpeedChange = viewModel::setAudioPlaybackSpeed,
           onDictationLanguageChange = viewModel::setDictationLanguageCode,
           onAudioRecorded = viewModel::saveRecordedAudio,
           onRenameAudio = viewModel::renameAudioClip,
           onTranscribeAudio = viewModel::transcribeAudioClip,
+          onSummarizeAudio = { clip ->
+            val label = audioClipLabels[clip.id]?.takeIf { it.isNotBlank() } ?: "Voice Note"
+            viewModel.summarizeAudioClip(clip, displayTitle = label)
+          },
           onAppendTranscript = { text ->
             viewModel.appendTranscriptToBodyAndOcr(text)
             scope.launch { snackbarHostState.showSnackbar("Transcript appended to note text.") }
@@ -1233,46 +1259,188 @@ fun DrawingCanvasScreen(
           }
         }
       }
+    }
 
-      // Multi-page / PDF Prev / Next pill bar
-      if (uiState.totalPageCount > 1) {
-        Surface(
-          shape = RoundedCornerShape(50),
-          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-          tonalElevation = 4.dp,
-          shadowElevation = 4.dp,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    // Multi-page / PDF Prev / Next slim dark glass pill (bottom-center, clear of top bar & toolbar)
+    if (!uiState.isTextMode && uiState.totalPageCount > 1) {
+      Surface(
+        shape = RoundedCornerShape(50),
+        color = Color(0xFF0F182D).copy(alpha = 0.86f),
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        modifier =
+          Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(bottom = if (uiState.isEditing) 92.dp else 18.dp),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          val canPrev = uiState.currentPageIndex > 0
+          val canNext = uiState.currentPageIndex < uiState.totalPageCount - 1
+          IconButton(
+            onClick = { viewModel.goToPage(uiState.currentPageIndex - 1) },
+            enabled = canPrev,
+            modifier = Modifier.testTag("pdf_prev_page_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+              contentDescription = "Previous page",
+              tint = if (canPrev) Color.White else Color.White.copy(alpha = 0.35f),
+            )
+          }
+          Text(
+            text = "${uiState.currentPageIndex + 1} / ${uiState.totalPageCount}",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            modifier = Modifier.padding(horizontal = 6.dp),
+          )
+          IconButton(
+            onClick = { viewModel.goToPage(uiState.currentPageIndex + 1) },
+            enabled = canNext,
+            modifier = Modifier.testTag("pdf_next_page_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+              contentDescription = "Next page",
+              tint = if (canNext) Color.White else Color.White.copy(alpha = 0.35f),
+            )
+          }
+        }
+      }
+    }
+
+    // Edge-docked collapsible Pen Box (auto-hidden in View Mode and Text Mode)
+    if (!uiState.isTextMode && uiState.isEditing) {
+      FloatingPenBox(
+        presets = favoritePenPresets,
+        selectedTool = uiState.selectedTool,
+        selectedColor = uiState.selectedColor,
+        brushSize = uiState.brushSize,
+        onSelectPreset = viewModel::applyFavoritePenPreset,
+        onAddCurrentPreset = {
+          viewModel.addCurrentToPenBox()
+          scope.launch { snackbarHostState.showSnackbar("Added pen to Pen Box") }
+        },
+        onRemovePreset = viewModel::removePenPreset,
+        modifier =
+          Modifier
+            .align(Alignment.CenterStart)
+            .padding(start = 6.dp),
+      )
+    }
+
+    // Inline Glassmorphic Circle AI Popup Card directly over the PDF/Ink page
+    AnimatedVisibility(
+      visible = uiState.isCircleAiVisible,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier =
+        Modifier
+          .align(Alignment.BottomCenter)
+          .navigationBarsPadding()
+          .padding(horizontal = 16.dp, vertical = 96.dp),
+    ) {
+      val visuals = LocalNoteAiVisuals.current
+      Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = if (visuals.isDark) Color(0xFF0C1528).copy(alpha = 0.96f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        border = BorderStroke(1.2.dp, Brush.horizontalGradient(listOf(Color(0xFF22D3EE), Color(0xFF8B5CF6)))),
+        shadowElevation = 14.dp,
+        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).testTag("circle_ai_popup_card"),
+      ) {
+        Column(
+          modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            IconButton(
-              onClick = { viewModel.goToPage(uiState.currentPageIndex - 1) },
-              enabled = uiState.currentPageIndex > 0,
-              modifier = Modifier.testTag("pdf_prev_page_button"),
-            ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                contentDescription = "Previous page",
-              )
-            }
+            Icon(
+              imageVector = Icons.Rounded.AutoAwesome,
+              contentDescription = null,
+              tint = Color(0xFF22D3EE),
+              modifier = Modifier.size(18.dp),
+            )
             Text(
-              text = "${uiState.currentPageIndex + 1} / ${uiState.totalPageCount}",
-              style = MaterialTheme.typography.labelLarge,
+              text = "Circle AI",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.padding(horizontal = 6.dp),
+              modifier = Modifier.weight(1f),
             )
             IconButton(
-              onClick = { viewModel.goToPage(uiState.currentPageIndex + 1) },
-              enabled = uiState.currentPageIndex < uiState.totalPageCount - 1,
-              modifier = Modifier.testTag("pdf_next_page_button"),
+              onClick = viewModel::dismissCircleAi,
+              modifier = Modifier.testTag("circle_ai_close_button"),
             ) {
               Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "Next page",
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "Close Circle AI",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
               )
+            }
+          }
+          if (uiState.isCircleAiLoading) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.padding(vertical = 8.dp),
+            ) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = Color(0xFF22D3EE),
+              )
+              Text(
+                text = "Analyzing circled region…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          } else if (!uiState.circleAiError.isNullOrBlank()) {
+            Text(
+              text = uiState.circleAiError.orEmpty(),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.error,
+            )
+          } else if (uiState.circleAiResponse.isNotBlank()) {
+            Text(
+              text = uiState.circleAiResponse,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              OutlinedButton(
+                onClick = {
+                  clipboardManager.setText(AnnotatedString(uiState.circleAiResponse))
+                  scope.launch { snackbarHostState.showSnackbar("Copied Circle AI answer") }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("circle_ai_copy_button"),
+              ) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Copy")
+              }
+              Button(
+                onClick = {
+                  viewModel.saveCircleAiToNote()
+                  scope.launch { snackbarHostState.showSnackbar("Saved explanation to note") }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("circle_ai_save_button"),
+              ) {
+                Text("Save to Note")
+              }
             }
           }
         }
@@ -1285,6 +1453,7 @@ fun DrawingCanvasScreen(
         selectedTool = uiState.selectedTool,
         selectedColor = uiState.selectedColor,
         brushSize = uiState.brushSize,
+        strokeStabilization = strokeStabilization,
         isEraserMode = uiState.isEraserMode,
         isTapeMode = uiState.isTapeMode,
         isTextBoxMode = uiState.isTextBoxMode,
@@ -1305,6 +1474,11 @@ fun DrawingCanvasScreen(
         onSaveCustomColor = viewModel::saveCustomFavoriteColor,
         onRemoveCustomColor = viewModel::removeCustomFavoriteColor,
         onBrushSizeChange = viewModel::updateBrushSize,
+        onStrokeStabilizationChange = viewModel::setStrokeStabilization,
+        onAddCurrentToPenBox = {
+          viewModel.addCurrentToPenBox()
+          scope.launch { snackbarHostState.showSnackbar("Added pen to Pen Box") }
+        },
         onToggleEraser = viewModel::toggleEraserMode,
         onToggleTapeMode = viewModel::toggleTapeMode,
         onToggleTextBoxMode = viewModel::toggleTextBoxMode,
@@ -1457,7 +1631,43 @@ fun DrawingCanvasScreen(
       onApplySuggestedCategory = viewModel::applySuggestedCategoryPath,
       onApplySuggestedTag = viewModel::attachTag,
       onClearNoteChat = viewModel::clearNoteAiChat,
+      onOpenStudyKit =
+        if (aiConfigStorage != null && geminiApiClient != null && noteRepository != null) {
+          { showStudyKitSheet = true }
+        } else {
+          null
+        },
       onDismiss = viewModel::closeAiSheet,
+    )
+  }
+
+  // Unified Study Kit Bottom Sheet (Handwritten Scan, Summary, Quiz, Flashcards, Photo Solver)
+  if (showStudyKitSheet && aiConfigStorage != null && geminiApiClient != null && noteRepository != null) {
+    val contextText =
+      buildString {
+        if (uiState.bodyText.isNotBlank()) append(uiState.bodyText.trim())
+        val ocr = metadataBundle.note?.ocrText.orEmpty().trim()
+        if (ocr.isNotBlank()) {
+          if (isNotEmpty()) append("\n\n")
+          append(ocr)
+        }
+      }
+    StudyKitSheet(
+      noteTitle = uiState.title,
+      noteContextText = contextText,
+      appLanguageCode = appLanguageCode,
+      aiConfigStorage = aiConfigStorage,
+      geminiApiClient = geminiApiClient,
+      noteRepository = noteRepository,
+      isLockedContext = uiState.isLocked,
+      sourceNoteId = uiState.noteId,
+      onSaveTextToCurrentNote = { text ->
+        val merged = if (uiState.bodyText.isBlank()) text else "${uiState.bodyText.trimEnd()}\n\n$text"
+        viewModel.updateBodyText(merged)
+      },
+      onOpenCreatedNote = onNavigateToNote,
+      onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+      onDismiss = { showStudyKitSheet = false },
     )
   }
 
@@ -1505,6 +1715,11 @@ fun DrawingCanvasScreen(
       onAudioRecorded = viewModel::saveRecordedAudio,
       onRenameAudio = viewModel::renameAudioClip,
       onTranscribeAudio = viewModel::transcribeAudioClip,
+      onSummarizeAudio = { clip ->
+        val label = audioClipLabels[clip.id]?.takeIf { it.isNotBlank() } ?: "Voice Note"
+        viewModel.summarizeAudioClip(clip, displayTitle = label)
+      },
+      summarizingAudioId = uiState.summarizingAudioId,
       onAppendTranscriptToNote = { text ->
         viewModel.appendTranscriptToBodyAndOcr(text)
         scope.launch { snackbarHostState.showSnackbar("Transcript appended to note text.") }
@@ -1512,6 +1727,65 @@ fun DrawingCanvasScreen(
       onDeleteAudio = viewModel::deleteAudioClip,
       onClearError = viewModel::clearAudioError,
       onDismiss = viewModel::closeAudioSheet,
+    )
+  }
+
+  // Voice Note AI Summary & Action Items Dialog
+  val audioSummary = uiState.audioSummaryResult
+  if (audioSummary != null) {
+    AlertDialog(
+      onDismissRequest = viewModel::dismissAudioSummary,
+      title = { Text("${audioSummary.clipTitle} — Summary") },
+      text = {
+        Column(
+          modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Text(
+            text = audioSummary.summary,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          if (audioSummary.actionItems.isNotEmpty()) {
+            HorizontalDivider()
+            Text(
+              text = "Action Items (${audioSummary.actionItems.size})",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            audioSummary.actionItems.forEach { item ->
+              Text(
+                text = "☐ $item",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            viewModel.applyAudioSummaryToNote()
+            scope.launch { snackbarHostState.showSnackbar("Added summary & action items to note") }
+          },
+          modifier = Modifier.testTag("apply_audio_summary_button"),
+        ) {
+          Text("Add to Note")
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = {
+            clipboardManager.setText(AnnotatedString(audioSummary.rawMarkdown))
+            viewModel.dismissAudioSummary()
+            scope.launch { snackbarHostState.showSnackbar("Summary copied") }
+          },
+        ) {
+          Text("Copy")
+        }
+      },
     )
   }
 

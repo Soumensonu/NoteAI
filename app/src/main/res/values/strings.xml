@@ -11,7 +11,7 @@
     <string name="home_search_hint">Search notes, sections, AI…</string>
     <string name="home_new_note">New note</string>
     <string name="home_empty_title">Begin Your Next Big Idea</string>
-    <string name="home_empty_body">Sketch with low-latency ink, create nested sections, or brainstorm with Gemini AI. Everything starts here.</string>
+    <string name="home_empty_body">Sketch with low-latency ink, create nested sections, or brainstorm with NoteAI Assistant. Everything starts here.</string>
     <string name="home_empty_cta">New Note</string>
     <string name="quick_ink_sketch">Ink Sketch</string>
     <string name="quick_ai_note">AI Note</string>
@@ -42,7 +42,7 @@
     <string name="filter_pinned">Pinned</string>
 
     <!-- AI Chat -->
-    <string name="ai_chat_title">Ask My Notebook</string>
+    <string name="ai_chat_title">NoteAI Assistant</string>
     <string name="ai_chat_all_notes">All Notes (%1$d)</string>
     <string name="ai_chat_placeholder">Ask your notebook…</string>
     <string name="ai_view_note">View Note</string>
@@ -67,7 +67,7 @@
     <string name="action_redo">Redo</string>
     <string name="action_clear_page">Clear page</string>
     <string name="action_paper_style">Paper template</string>
-    <string name="action_ai_assistant">AI Assistant</string>
+    <string name="action_ai_assistant">NoteAI Assistant</string>
     <string name="action_pin">Pin note</string>
     <string name="action_unpin">Unpin note</string>
     <string name="action_more_options">More options</string>
@@ -97,14 +97,14 @@
 
     <!-- AI Assistant Sheet -->
     <string name="ai_sheet_title">NoteAI Assistant</string>
-    <string name="ai_sheet_subtitle">Powered by Gemini AI</string>
+    <string name="ai_sheet_subtitle">Powered by Gemini API</string>
     <string name="ai_prompt_placeholder">Ask about this page…</string>
     <string name="ai_chip_ocr">OCR</string>
     <string name="ai_chip_summarize">Summarize</string>
     <string name="ai_chip_ask">Ask AI</string>
     <string name="ai_send">Run</string>
     <string name="ai_preview_badge">AI</string>
-    <string name="ai_thinking">Analyzing page…</string>
+    <string name="ai_thinking">NoteAI Assistant is analyzing…</string>
     <string name="ai_status_note">Your notes stay private on this device and are sent securely over HTTPS only when you run an AI action.</string>
 
     <!-- Splash -->

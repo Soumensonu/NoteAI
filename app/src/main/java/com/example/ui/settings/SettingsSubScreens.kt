@@ -497,7 +497,7 @@ internal fun GeminiAiSubScreen(
               style = MaterialTheme.typography.titleSmall,
             )
             Text(
-              text = "Encrypted privately on this device and sent only over HTTPS.",
+              text = "Powered by Gemini API — encrypted privately on this device and sent over HTTPS.",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

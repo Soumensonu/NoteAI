@@ -891,7 +891,7 @@ private fun PinnedMiniNotebookCard(
               when (entry) {
                 is PinnedEntry.CategoryEntry ->
                   "${entry.noteCount} ${if (entry.noteCount == 1) "note" else "notes"}"
-                is PinnedEntry.NoteEntry -> entry.note.template.shortLabel
+                is PinnedEntry.NoteEntry -> if (entry.note.isRichPage) "Page" else entry.note.template.shortLabel
               }
             Text(
               text = subLabel,
@@ -1183,9 +1183,9 @@ private fun CategoryTreeBranch(
                 modifier = Modifier.weight(1f),
               )
               Text(
-                text = note.template.shortLabel,
+                text = if (note.isRichPage) "Page" else note.template.shortLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (note.isRichPage) Color(0xFFA78BFA) else MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
@@ -1337,9 +1337,9 @@ fun CompactNoteRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Text(
-            text = "${note.template.shortLabel} • ${formatNoteDate(note.updatedAt)}",
+            text = "${if (note.isRichPage) "Page" else note.template.shortLabel} • ${formatNoteDate(note.updatedAt)}",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (note.isRichPage) Color(0xFFA78BFA) else MaterialTheme.colorScheme.onSurfaceVariant,
           )
           if (note.tags.isNotEmpty()) {
             Row(

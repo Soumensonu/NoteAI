@@ -23,7 +23,7 @@ import com.example.ui.canvas.AppTextureBitmapStore
  */
 class AppContainer(context: Context) {
   private val appContext = context.applicationContext
-  private val database: AppDatabase by lazy { AppDatabase.getInstance(appContext) }
+  val database: AppDatabase by lazy { AppDatabase.getInstance(appContext) }
 
   val aiConfigStorage: AiConfigStorage by lazy { AiConfigStorage(appContext) }
 

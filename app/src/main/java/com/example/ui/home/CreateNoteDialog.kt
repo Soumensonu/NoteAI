@@ -67,7 +67,9 @@ import com.example.R
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
 import com.example.data.model.ChecklistItem
+import com.example.data.model.CreationMode
 import com.example.data.model.NoteContentJsonHelper
+import com.example.data.model.NoteType
 import com.example.data.model.PaperTemplate
 import com.example.data.model.StarterTemplate
 import com.example.data.model.SuggestedTagNames
@@ -86,6 +88,7 @@ fun CreateNoteDialog(
   existingTags: List<TagItem> = emptyList(),
   customTags: List<String> = emptyList(),
   initialCategoryId: Long? = null,
+  initialMode: CreationMode = CreationMode.SIMPLE_NOTE,
   defaultTemplate: PaperTemplate = PaperTemplate.DOT_GRID,
   onQuickCreateCategory: ((name: String, colorHex: String) -> Unit)? = null,
   onAddCustomTag: (String) -> Unit = {},
@@ -99,12 +102,14 @@ fun CreateNoteDialog(
     tagNames: List<String>,
     initialBodyText: String,
     initialChecklistJson: String,
+    noteType: NoteType,
   ) -> Unit,
 ) {
   val visuals = LocalNoteAiVisuals.current
   val focusManager = LocalFocusManager.current
 
   var title by remember { mutableStateOf("") }
+  var selectedMode by remember { mutableStateOf(initialMode) }
   var selectedStarter by remember { mutableStateOf(StarterTemplate.BLANK) }
   var selectedTemplate by remember { mutableStateOf(defaultTemplate) }
   var selectedCategoryId by remember { mutableStateOf(initialCategoryId) }
@@ -196,6 +201,29 @@ fun CreateNoteDialog(
               },
           verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+          // Clear Note Type Selector: Simple Note | Ink Canvas | Rich Page
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              text = "Note Type",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              CreationMode.entries.forEach { mode ->
+                val isSelected = selectedMode == mode
+                FilterChip(
+                  selected = isSelected,
+                  onClick = { selectedMode = mode },
+                  label = { Text(mode.label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                  modifier = Modifier.testTag("create_mode_${mode.name.lowercase()}"),
+                )
+              }
+            }
+          }
+
           OutlinedTextField(
             value = title,
             onValueChange = { title = it },
@@ -592,6 +620,7 @@ fun CreateNoteDialog(
                     selectedTags.toList(),
                     selectedStarter.bodyText,
                     checklistJson,
+                    if (selectedMode == CreationMode.RICH_PAGE) NoteType.RICH_PAGE else NoteType.STANDARD,
                   )
                 }
                 .testTag("confirm_create_note_button"),

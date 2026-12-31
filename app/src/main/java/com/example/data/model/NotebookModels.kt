@@ -80,6 +80,14 @@ enum class InkTool(
     maxSize = 18f,
     alpha = 1f,
   ),
+  CALLIGRAPHY(
+    displayName = "Calligraphy",
+    defaultSize = 6.5f,
+    defaultEpsilon = 0.08f,
+    minSize = 2f,
+    maxSize = 24f,
+    alpha = 1f,
+  ),
   PENCIL(
     displayName = "Pencil",
     defaultSize = 2.6f,
@@ -92,6 +100,48 @@ enum class InkTool(
   companion object {
     fun fromNameOrDefault(raw: String?): InkTool =
       entries.firstOrNull { it.name == raw } ?: PRESSURE_PEN
+  }
+}
+
+/**
+ * Saved quick-favorite pen preset displayed inside the collapsible floating Pen Box.
+ */
+@Serializable
+data class FavoritePenPreset(
+  val id: String = java.util.UUID.randomUUID().toString(),
+  val tool: InkTool = InkTool.PRESSURE_PEN,
+  val colorArgb: Int = 0xFF0EA5E9.toInt(),
+  val size: Float = 5.5f,
+  val stabilization: Float = 0.25f,
+  val label: String = "",
+) {
+  companion object {
+    fun defaults(): List<FavoritePenPreset> = listOf(
+      FavoritePenPreset(
+        id = "default_cyan_pen",
+        tool = InkTool.PRESSURE_PEN,
+        colorArgb = 0xFF0EA5E9.toInt(),
+        size = 5.0f,
+        stabilization = 0.30f,
+        label = "Cyan Pen",
+      ),
+      FavoritePenPreset(
+        id = "default_fountain_ink",
+        tool = InkTool.CALLIGRAPHY,
+        colorArgb = 0xFF0F172A.toInt(),
+        size = 6.5f,
+        stabilization = 0.45f,
+        label = "Fountain",
+      ),
+      FavoritePenPreset(
+        id = "default_violet_hl",
+        tool = InkTool.HIGHLIGHTER,
+        colorArgb = 0xFFA78BFA.toInt(),
+        size = 24.0f,
+        stabilization = 0.35f,
+        label = "Highlighter",
+      ),
+    )
   }
 }
 
@@ -351,11 +401,16 @@ data class NoteItem(
   val trashedAt: Long? = null,
   val reminderAt: Long? = null,
   val isLocked: Boolean = false,
+  val noteType: NoteType = NoteType.STANDARD,
+  val parentNoteId: String? = null,
+  val richPageJson: String = "",
   val syncStatus: SyncStatus,
   val createdAt: Long,
   val updatedAt: Long,
   val tags: List<TagItem> = emptyList(),
-)
+) {
+  val isRichPage: Boolean get() = noteType == NoteType.RICH_PAGE
+}
 
 
 /**

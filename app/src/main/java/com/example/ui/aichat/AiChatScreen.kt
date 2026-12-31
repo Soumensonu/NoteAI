@@ -96,6 +96,7 @@ fun AiChatScreen(
   onDismissError: () -> Unit,
   onOpenSettings: () -> Unit,
   onOpenNote: (String) -> Unit = {},
+  onOpenStudyKit: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val visuals = LocalNoteAiVisuals.current
@@ -198,6 +199,37 @@ fun AiChatScreen(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
+          }
+
+          if (onOpenStudyKit != null) {
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = Color(0xFF8B5CF6).copy(alpha = if (visuals.isDark) 0.26f else 0.16f),
+              border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(Color(0xFF22D3EE), Color(0xFF8B5CF6)))),
+              modifier =
+                Modifier
+                  .clip(RoundedCornerShape(50))
+                  .clickable(onClick = onOpenStudyKit)
+                  .testTag("ai_chat_study_kit_button"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.AutoAwesome,
+                  contentDescription = null,
+                  tint = if (visuals.isDark) Color(0xFF67E8F9) else MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(14.dp),
+                )
+                Text(
+                  text = "Study Kit",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
           }
 
           Surface(
@@ -363,7 +395,7 @@ fun AiChatScreen(
             )
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Connect Gemini AI",
+                text = "Connect NoteAI Assistant",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
               )
@@ -565,7 +597,7 @@ fun AiChatScreen(
               ) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
-                  text = "Thinking…",
+                  text = "NoteAI Assistant is thinking…",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -652,7 +684,7 @@ fun AiChatScreen(
           if (selectedNote != null)
             "Remove saved AI messages for \"${selectedNote.title}\"? Your notes and ink stay safe."
           else
-            "Remove saved \"Ask My Notebook\" messages? Your notes and ink stay safe."
+            "Remove saved NoteAI Assistant messages? Your notes and ink stay safe."
         )
       },
       confirmButton = {

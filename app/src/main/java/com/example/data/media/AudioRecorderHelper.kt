@@ -91,6 +91,20 @@ class AudioRecorderHelper(private val context: Context) {
     else accumulatedMs + (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
   }
 
+  /**
+   * Returns a normalized live microphone level (0.08f..1.0f) for smooth waveform bars.
+   */
+  fun currentAmplitudeNormalized(): Float {
+    val mr = recorder ?: return 0.08f
+    if (isPausedState) return 0.08f
+    return try {
+      val raw = mr.maxAmplitude.toFloat()
+      (raw / 18_000f).coerceIn(0.08f, 1f)
+    } catch (_: Exception) {
+      0.12f
+    }
+  }
+
   fun stopAndSave(): RecordedAudioResult? {
     val mr = recorder ?: return null
     val file = activeFile ?: return null

@@ -103,6 +103,7 @@ fun InkCanvasView(
   onRecolorLassoSelection: (String) -> Unit = {},
   onDeleteLassoSelection: () -> Unit = {},
   onClearLassoSelection: () -> Unit = {},
+  onAskCircleAi: () -> Unit = {},
   isPointerMode: Boolean = false,
   laserColorHex: String = "#FF2D55",
   currentBrush: Brush,
@@ -485,6 +486,7 @@ fun InkCanvasView(
             onRecolorSelection = onRecolorLassoSelection,
             onDeleteSelection = onDeleteLassoSelection,
             onClearSelection = onClearLassoSelection,
+            onAskCircleAi = onAskCircleAi,
           )
         }
 

@@ -117,12 +117,14 @@ fun NoteTextChecklistPanel(
   dictationLanguageCode: String? = null,
   isAiConfigured: Boolean = false,
   transcribingAudioId: String? = null,
+  summarizingAudioId: String? = null,
   audioError: String? = null,
   onPlaybackSpeedChange: (Float) -> Unit = {},
   onDictationLanguageChange: (String) -> Unit = {},
   onAudioRecorded: (RecordedAudioResult) -> Unit = {},
   onRenameAudio: (String, String) -> Unit = { _, _ -> },
   onTranscribeAudio: (NoteAudioEntity) -> Unit = {},
+  onSummarizeAudio: ((NoteAudioEntity) -> Unit)? = null,
   onAppendTranscript: (String) -> Unit = {},
   onDeleteAudio: (NoteAudioEntity) -> Unit = {},
   onClearAudioError: () -> Unit = {},
@@ -203,10 +205,13 @@ fun NoteTextChecklistPanel(
       }
     }
 
+  var amplitudeSamples by remember { mutableStateOf<List<Float>>(emptyList()) }
+
   LaunchedEffect(isRecording, isPaused) {
     while (isRecording && !isPaused) {
       elapsedMs = recorder.currentElapsedMs()
-      delay(200L)
+      amplitudeSamples = (amplitudeSamples + recorder.currentAmplitudeNormalized()).takeLast(28)
+      delay(120L)
     }
   }
 
@@ -451,6 +456,7 @@ fun NoteTextChecklistPanel(
         isPaused = isPaused,
         elapsedMs = elapsedMs,
         isVaulted = isVaultedNote,
+        amplitudeSamples = amplitudeSamples,
         onPauseResume = {
           if (isPaused) {
             if (recorder.resumeRecording()) isPaused = false
@@ -614,6 +620,8 @@ fun NoteTextChecklistPanel(
             onOpenSpeedControls = { showSpeedDialog = true },
             onRequestRename = { renamingClip = clip },
             onTranscribeClick = { onTranscribeAudio(clip) },
+            onSummarizeClick = onSummarizeAudio?.let { cb -> { cb(clip) } },
+            isSummarizing = summarizingAudioId == clip.id,
             onAppendTranscript = onAppendTranscript,
             onDeleteClick = {
               if (playerController.activeClipId == clip.id) playerController.stop()

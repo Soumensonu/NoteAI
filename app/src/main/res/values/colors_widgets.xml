@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light mode high-contrast glassmorphic widget palette -->
+    <color name="widget_surface_start">#F7F9FF</color>
+    <color name="widget_surface_end">#EEF2FF</color>
+    <color name="widget_surface_stroke">#5506B6D4</color>
+    <color name="widget_pill_bg">#E6F4F9</color>
+    <color name="widget_pill_stroke">#440891B2</color>
+    <color name="widget_row_bg">#120F172A</color>
+    <color name="widget_badge_bg">#220EA5E9</color>
+    <color name="widget_badge_text">#0369A1</color>
+    <color name="widget_text_primary">#0F172A</color>
+    <color name="widget_text_secondary">#475569</color>
+    <color name="widget_text_muted">#64748B</color>
+    <color name="widget_accent_cyan">#0891B2</color>
+    <color name="widget_accent_violet">#7C3AED</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_divider">#1F0F172A</color>
+    <color name="widget_check_unchecked">#64748B</color>
+    <color name="widget_check_checked">#0891B2</color>
+</resources>

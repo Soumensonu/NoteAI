@@ -253,14 +253,14 @@ class LiveGeminiAiService(
           modelId = model,
           prompt = contextBlock,
           systemInstruction =
-            "You are NoteAI, a helpful personal notebook assistant fluent in English and all 22 Eighth Schedule Indian languages. Answer accurately using the provided notes and/or page image, including explaining sketches, diagrams, or math/science equations clearly. Reply in ${request.preferredLanguageName} unless the user asks in another language.",
+            "You are NoteAI Assistant, a helpful personal notebook assistant fluent in English and all 22 Eighth Schedule Indian languages. Answer accurately using the provided notes and/or page image, including explaining sketches, diagrams, or math/science equations clearly. Reply in ${request.preferredLanguageName} unless the user asks in another language.",
           imageBase64Jpeg = request.imageBase64Jpeg,
           conversationHistory = request.conversationHistory,
         )
     ) {
       is GeminiResult.Success ->
         AiResponse(
-          title = "NoteAI",
+          title = "NoteAI Assistant",
           body = res.data.text,
           modelUsed = res.data.modelUsed,
           promptTokens = res.data.promptTokens,

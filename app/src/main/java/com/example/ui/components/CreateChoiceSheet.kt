@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,13 +56,15 @@ import kotlinx.coroutines.delay
 
 /**
  * Floating glassmorphic morphing Speed Dial anchored directly above the Extended FAB,
- * replacing the old-fashioned Create ModalBottomSheet.
+ * separating Simple Note, Ink Canvas, and Rich Page (Mini Notion) clearly.
  */
 @Composable
 fun CreateSpeedDialOverlay(
   visible: Boolean,
   onDismiss: () -> Unit,
   onNewNote: () -> Unit,
+  onNewInkCanvas: () -> Unit = onNewNote,
+  onNewRichPage: () -> Unit = onNewNote,
   onImportPdf: () -> Unit,
   onNewCategory: () -> Unit,
   modifier: Modifier = Modifier,
@@ -105,7 +109,7 @@ fun CreateSpeedDialOverlay(
       ) {
         SpeedDialActionCard(
           visible = visible,
-          delayMs = 80L,
+          delayMs = 120L,
           title = stringResource(R.string.quick_new_category),
           subtitle = stringResource(R.string.speed_dial_new_category_sub),
           icon = Icons.Rounded.CreateNewFolder,
@@ -120,7 +124,7 @@ fun CreateSpeedDialOverlay(
 
         SpeedDialActionCard(
           visible = visible,
-          delayMs = 40L,
+          delayMs = 90L,
           title = "Import PDF",
           subtitle = stringResource(R.string.speed_dial_import_pdf_sub),
           icon = Icons.Outlined.PictureAsPdf,
@@ -135,9 +139,39 @@ fun CreateSpeedDialOverlay(
 
         SpeedDialActionCard(
           visible = visible,
+          delayMs = 60L,
+          title = "Rich Page",
+          subtitle = "Notion-style study page",
+          icon = Icons.Rounded.AutoStories,
+          accent = Color(0xFFA78BFA),
+          testTag = "fab_choice_new_rich_page",
+          onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDismiss()
+            onNewRichPage()
+          },
+        )
+
+        SpeedDialActionCard(
+          visible = visible,
+          delayMs = 30L,
+          title = "Ink Canvas",
+          subtitle = "Draw & annotate PDFs",
+          icon = Icons.Rounded.Draw,
+          accent = Color(0xFF22D3EE),
+          testTag = "fab_choice_new_ink_canvas",
+          onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDismiss()
+            onNewInkCanvas()
+          },
+        )
+
+        SpeedDialActionCard(
+          visible = visible,
           delayMs = 0L,
-          title = stringResource(R.string.home_empty_cta),
-          subtitle = stringResource(R.string.speed_dial_new_note_sub),
+          title = "Simple Note",
+          subtitle = "Text & checklist",
           icon = Icons.Rounded.NoteAdd,
           accent = Color(0xFF38BDF8),
           testTag = "fab_choice_new_note",

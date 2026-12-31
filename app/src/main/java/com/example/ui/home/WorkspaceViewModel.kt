@@ -404,6 +404,9 @@ class WorkspaceViewModel(
     initialTagNames: List<String> = emptyList(),
     initialBodyText: String = "",
     initialChecklistJson: String = "[]",
+    noteType: com.example.data.model.NoteType = com.example.data.model.NoteType.STANDARD,
+    parentNoteId: String? = null,
+    initialRichPageJson: String = "",
     onCreated: (String) -> Unit,
   ) {
     viewModelScope.launch {
@@ -416,6 +419,9 @@ class WorkspaceViewModel(
           initialTagNames = initialTagNames,
           initialBodyText = initialBodyText,
           initialChecklistJson = initialChecklistJson,
+          noteType = noteType,
+          parentNoteId = parentNoteId,
+          initialRichPageJson = initialRichPageJson,
         )
       onCreated(created.id)
     }

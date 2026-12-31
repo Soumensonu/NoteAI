@@ -1,17 +1,22 @@
 package com.example.ui.canvas
 
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.util.Base64
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.ink.brush.Brush
 import androidx.ink.geometry.AffineTransform
 import androidx.ink.geometry.Intersection.intersects
 import androidx.ink.geometry.MutableParallelogram
 import androidx.ink.geometry.MutableSegment
 import androidx.ink.geometry.MutableVec
+import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
+import androidx.ink.strokes.StrokeInput
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import android.graphics.Bitmap
 import com.example.data.local.AiChatMessageEntity
 import com.example.data.local.InkStorageSerializer
 import com.example.data.local.NoteAudioEntity
@@ -37,6 +42,8 @@ import com.example.data.model.CanvasTextBoxItem
 import com.example.data.model.CanvasVideoItem
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
+import com.example.data.model.AppLanguage
+import com.example.data.model.FavoritePenPreset
 import com.example.data.model.InkTool
 import com.example.data.model.NoteItem
 import com.example.data.model.NoteLinkItem
@@ -139,6 +146,21 @@ data class DrawingUiState(
   val activeVideoToPlay: CanvasVideoItem? = null,
   val isPointerMode: Boolean = false,
   val laserColorHex: String = "#FF2D55",
+  // Circle to Ask AI (PDF & Ink Lasso crop explanation)
+  val isCircleAiVisible: Boolean = false,
+  val isCircleAiLoading: Boolean = false,
+  val circleAiResponse: String = "",
+  val circleAiError: String? = null,
+  // Voice Note AI Summary & Action Items
+  val summarizingAudioId: String? = null,
+  val audioSummaryResult: AudioSummaryResult? = null,
+)
+
+data class AudioSummaryResult(
+  val clipTitle: String,
+  val summary: String,
+  val actionItems: List<String>,
+  val rawMarkdown: String,
 )
 
 private data class CanvasHistorySnapshot(
@@ -169,6 +191,8 @@ class DrawingViewModel(
   private val geminiAiService: GeminiAiService,
   private val textureBitmapStore: AppTextureBitmapStore = AppTextureBitmapStore(),
   private val startInEditMode: Boolean = false,
+  private val startInTextMode: Boolean = false,
+  private val startInAudioSheet: Boolean = false,
 ) : ViewModel() {
 
   val isAiConfigured: Boolean
@@ -234,10 +258,32 @@ class DrawingViewModel(
       initialValue = emptyList(),
     )
 
+  val strokeStabilization: StateFlow<Float> =
+    preferencesRepository.strokeStabilization.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = 0.25f,
+    )
+
+  val favoritePenPresets: StateFlow<List<FavoritePenPreset>> =
+    preferencesRepository.favoritePenPresets.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = FavoritePenPreset.defaults(),
+    )
+
   private var lastCanvasWidthPx: Float = 1080f
   private var lastCanvasHeightPx: Float = 1920f
 
-  private val _uiState = MutableStateFlow(DrawingUiState(noteId = noteId, isEditing = startInEditMode))
+  private val _uiState =
+    MutableStateFlow(
+      DrawingUiState(
+        noteId = noteId,
+        isEditing = startInEditMode,
+        isTextMode = startInTextMode,
+        isAudioSheetOpen = startInAudioSheet,
+      )
+    )
   val uiState: StateFlow<DrawingUiState> = _uiState.asStateFlow()
 
   private val _currentBrush =
@@ -521,6 +567,57 @@ class DrawingViewModel(
       )
     _currentBrush.value = nextBrush
     _uiState.update { state -> state.copy(brushSize = clamped) }
+  }
+
+  fun setStrokeStabilization(level: Float) {
+    val clamped = level.coerceIn(0f, 1f)
+    viewModelScope.launch { preferencesRepository.setStrokeStabilization(clamped) }
+  }
+
+  fun addCurrentToPenBox() {
+    val state = _uiState.value
+    val preset =
+      FavoritePenPreset(
+        tool = state.selectedTool,
+        colorArgb = state.selectedColor.toArgb(),
+        size = state.brushSize,
+        stabilization = strokeStabilization.value,
+        label = state.selectedTool.displayName,
+      )
+    viewModelScope.launch { preferencesRepository.addFavoritePenPreset(preset) }
+  }
+
+  fun removePenPreset(presetId: String) {
+    viewModelScope.launch { preferencesRepository.removeFavoritePenPreset(presetId) }
+  }
+
+  fun applyFavoritePenPreset(preset: FavoritePenPreset) {
+    val targetColor = Color(preset.colorArgb).copy(alpha = 1f)
+    val clampedSize = preset.size.coerceIn(preset.tool.minSize, preset.tool.maxSize)
+    toolSizes[preset.tool] = clampedSize
+    val nextBrush =
+      InkStorageSerializer.buildBrush(
+        tool = preset.tool,
+        baseColor = targetColor,
+        size = clampedSize,
+        preferredEpsilon = preset.tool.defaultEpsilon,
+      )
+    _currentBrush.value = nextBrush
+    _uiState.update { state ->
+      state.copy(
+        selectedTool = preset.tool,
+        selectedColor = targetColor,
+        brushSize = nextBrush.size,
+        isEraserMode = false,
+        isTapeMode = false,
+        isTextBoxMode = false,
+        isShapeMode = false,
+        isLassoMode = false,
+        isPointerMode = false,
+        lassoSelection = LassoSelectionState(),
+      )
+    }
+    viewModelScope.launch { preferencesRepository.setStrokeStabilization(preset.stabilization) }
   }
 
   fun toggleEraserMode() {
@@ -1148,10 +1245,127 @@ class DrawingViewModel(
       }
     }
 
-    val bounds = if (minX.isFinite() && minY.isFinite()) Rect(minX, minY, maxX, maxY) else null
+    val selectedBounds = if (minX.isFinite() && minY.isFinite()) Rect(minX, minY, maxX, maxY) else null
+    // Even if 0 canvas items matched (e.g. circling a printed PDF question/graph/equation),
+    // keep the lasso polygon bounds so the user can tap "Circle AI".
+    val fallbackPolygonBounds =
+      if (selectedBounds == null && polygon.size >= 3) {
+        val pMinX = polygon.minOf { it.x }
+        val pMinY = polygon.minOf { it.y }
+        val pMaxX = polygon.maxOf { it.x }
+        val pMaxY = polygon.maxOf { it.y }
+        if ((pMaxX - pMinX) >= 48f && (pMaxY - pMinY) >= 48f) {
+          Rect(pMinX, pMinY, pMaxX, pMaxY)
+        } else {
+          null
+        }
+      } else {
+        null
+      }
+    val bounds = selectedBounds ?: fallbackPolygonBounds
     _uiState.update {
       it.copy(lassoSelection = LassoSelectionState(strokeIdxs, shapeIds, textIds, imgIds, tblIds, bounds))
     }
+  }
+
+  fun dismissCircleAi() {
+    _uiState.update {
+      it.copy(
+        isCircleAiVisible = false,
+        isCircleAiLoading = false,
+        circleAiError = null,
+      )
+    }
+  }
+
+  fun askCircleAiOnSelection() {
+    val state = _uiState.value
+    val bounds = state.lassoSelection.bounds ?: return
+    if (!geminiAiService.isConnected) {
+      _uiState.update {
+        it.copy(
+          isCircleAiVisible = true,
+          isCircleAiLoading = false,
+          circleAiResponse = "",
+          circleAiError = "Add your Gemini API key in Settings → Gemini AI to use Circle AI.",
+        )
+      }
+      return
+    }
+    _uiState.update {
+      it.copy(
+        isCircleAiVisible = true,
+        isCircleAiLoading = true,
+        circleAiResponse = "",
+        circleAiError = null,
+      )
+    }
+    viewModelScope.launch {
+      val rectF = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom)
+      val base64 =
+        CanvasSnapshotHelper.renderRegionToJpegBase64(
+          region = rectF,
+          strokes = state.strokes,
+          pdfPageBitmap = state.pdfPageBitmap,
+          textureStore = textureBitmapStore,
+          canvasWidthPx = lastCanvasWidthPx,
+          canvasHeightPx = lastCanvasHeightPx,
+        )
+      if (base64.isNullOrBlank()) {
+        _uiState.update {
+          it.copy(
+            isCircleAiLoading = false,
+            circleAiError = "Could not capture the selected region. Try circling a slightly larger area.",
+          )
+        }
+        return@launch
+      }
+      val langLabel = AppLanguage.fromCode(appLanguageCode.value).aiLanguageLabel
+      val response =
+        geminiAiService.runAction(
+          AiRequest(
+            noteId = noteId,
+            noteTitle = state.title,
+            action = AiActionType.ASK_AI,
+            prompt =
+              "Carefully inspect this circled region from my notebook/PDF page. " +
+                "If it is a question, math/science equation, or problem, solve it step by step clearly. " +
+                "If it is a graph, diagram, or paragraph, explain what it shows concisely with key takeaways.",
+            strokeCount = state.lassoSelection.strokeIndices.size,
+            templateName = state.template.displayName,
+            imageBase64Jpeg = base64,
+            preferredLanguageName = langLabel,
+          )
+        )
+      if (response.isError) {
+        _uiState.update {
+          it.copy(
+            isCircleAiLoading = false,
+            circleAiResponse = "",
+            circleAiError = response.body,
+          )
+        }
+      } else {
+        _uiState.update {
+          it.copy(
+            isCircleAiLoading = false,
+            circleAiResponse = response.body.trim(),
+            circleAiError = null,
+          )
+        }
+      }
+    }
+  }
+
+  fun saveCircleAiToNote() {
+    val answer = _uiState.value.circleAiResponse.trim()
+    if (answer.isBlank()) return
+    val currentBody = _uiState.value.bodyText
+    val block = "✨ Circle AI Explanation:\n$answer"
+    val merged = if (currentBody.isBlank()) block else "${currentBody.trimEnd()}\n\n$block"
+    updateBodyText(merged)
+    viewModelScope.launch { noteRepository.appendNoteOcrText(noteId, block) }
+    dismissCircleAi()
   }
 
   fun moveLassoSelection(dx: Float, dy: Float, commit: Boolean) {
@@ -1683,6 +1897,140 @@ class DrawingViewModel(
     }
   }
 
+  fun summarizeAudioClip(clip: NoteAudioEntity, displayTitle: String = "Voice Note") {
+    if (_uiState.value.summarizingAudioId != null) return
+    if (!geminiAiService.isConnected) {
+      _uiState.update {
+        it.copy(audioError = "Add your Gemini API key in Settings → Gemini AI to summarize voice notes.")
+      }
+      return
+    }
+    _uiState.update { it.copy(summarizingAudioId = clip.id, audioError = null) }
+    viewModelScope.launch {
+      var transcript = clip.transcript.trim()
+      if (transcript.isBlank()) {
+        val (base64, encodeErr) = AudioRecorderHelper.encodeAudioFileBase64(clip.filePath)
+        if (base64 == null) {
+          _uiState.update { it.copy(summarizingAudioId = null, audioError = encodeErr) }
+          return@launch
+        }
+        val transcribeRes =
+          geminiAiService.transcribeAudio(
+            audioBase64 = base64,
+            mimeType = "audio/mp4",
+            noteTitle = _uiState.value.title,
+          )
+        if (transcribeRes.isError) {
+          _uiState.update { it.copy(summarizingAudioId = null, audioError = transcribeRes.body) }
+          return@launch
+        }
+        transcript = transcribeRes.body.trim()
+        noteRepository.updateAudioTranscript(clip.id, transcript)
+      }
+
+      val langLabel = AppLanguage.fromCode(appLanguageCode.value).aiLanguageLabel
+      val summaryRes =
+        geminiAiService.runAction(
+          AiRequest(
+            noteId = noteId,
+            noteTitle = _uiState.value.title,
+            action = AiActionType.SUMMARIZE,
+            prompt =
+              "Summarize this voice note meeting/class transcript concisely and extract concrete action items.",
+            strokeCount = 0,
+            templateName = _uiState.value.template.displayName,
+            existingOcrText = transcript,
+            preferredLanguageName = langLabel,
+          )
+        )
+      if (summaryRes.isError) {
+        _uiState.update { it.copy(summarizingAudioId = null, audioError = summaryRes.body) }
+      } else {
+        val parsed = parseAudioSummaryResult(displayTitle, summaryRes.body)
+        _uiState.update {
+          it.copy(
+            summarizingAudioId = null,
+            audioSummaryResult = parsed,
+            audioError = null,
+          )
+        }
+      }
+    }
+  }
+
+  fun dismissAudioSummary() {
+    _uiState.update { it.copy(audioSummaryResult = null) }
+  }
+
+  fun applyAudioSummaryToNote() {
+    val result = _uiState.value.audioSummaryResult ?: return
+    val currentBody = _uiState.value.bodyText
+    val sectionText = "🎙️ ${result.clipTitle} — Summary:\n${result.summary.trim()}"
+    val merged = if (currentBody.isBlank()) sectionText else "${currentBody.trimEnd()}\n\n$sectionText"
+    updateBodyText(merged)
+
+    if (result.actionItems.isNotEmpty()) {
+      val existingTexts = _uiState.value.checklist.map { it.text.lowercase().trim() }.toSet()
+      val newItems =
+        result.actionItems
+          .map { it.trim() }
+          .filter { it.isNotEmpty() && it.lowercase() !in existingTexts }
+          .map { ChecklistItem(text = it, isChecked = false) }
+      if (newItems.isNotEmpty()) {
+        val updatedChecklist = _uiState.value.checklist + newItems
+        _uiState.update { it.copy(checklist = updatedChecklist) }
+        val json = NoteContentJsonHelper.encodeChecklist(updatedChecklist)
+        viewModelScope.launch { noteRepository.updateNoteChecklist(noteId, json) }
+      }
+    }
+    viewModelScope.launch { noteRepository.appendNoteOcrText(noteId, sectionText) }
+    dismissAudioSummary()
+  }
+
+  private fun parseAudioSummaryResult(clipTitle: String, raw: String): AudioSummaryResult {
+    val lines = raw.lines()
+    val summaryLines = mutableListOf<String>()
+    val actionLines = mutableListOf<String>()
+    var inActions = false
+    for (line in lines) {
+      val trimmed = line.trim()
+      if (trimmed.isEmpty()) continue
+      val lower = trimmed.lowercase()
+      if (lower.startsWith("action items") || lower.startsWith("action item") || lower.startsWith("checklist")) {
+        inActions = true
+        continue
+      }
+      if (lower.startsWith("summary:")) {
+        inActions = false
+        val after = trimmed.substringAfter(':').trim()
+        if (after.isNotEmpty()) summaryLines.add(after)
+        continue
+      }
+      if (inActions) {
+        if (!lower.contains("none found")) {
+          val cleaned =
+            trimmed
+              .removePrefix("☐")
+              .removePrefix("- [ ]")
+              .removePrefix("[ ]")
+              .removePrefix("•")
+              .removePrefix("-")
+              .removePrefix("*")
+              .trim()
+          if (cleaned.isNotEmpty()) actionLines.add(cleaned)
+        }
+      } else {
+        summaryLines.add(trimmed)
+      }
+    }
+    return AudioSummaryResult(
+      clipTitle = clipTitle,
+      summary = if (summaryLines.isNotEmpty()) summaryLines.joinToString("\n") else raw.trim(),
+      actionItems = actionLines,
+      rawMarkdown = raw.trim(),
+    )
+  }
+
   fun appendTranscriptToOcr(transcript: String) {
     viewModelScope.launch { noteRepository.appendNoteOcrText(noteId, transcript) }
   }
@@ -1719,17 +2067,64 @@ class DrawingViewModel(
     if (finishedStrokes.isEmpty()) return
     val activeTool = _uiState.value.selectedTool
     val targetLayerId = resolveTargetInkLayerId()
-    finishedStrokes.forEach { stroke ->
+    val stabilization = strokeStabilization.value
+    val processedStrokes =
+      if (stabilization > 0.01f && activeTool != InkTool.HIGHLIGHTER) {
+        finishedStrokes.map { smoothStrokeGeometry(it, stabilization) ?: it }
+      } else {
+        finishedStrokes
+      }
+    processedStrokes.forEach { stroke ->
       strokeTools[stroke] = activeTool
       strokeLayers[stroke] = targetLayerId
     }
     val currentSnap = history.getOrNull(historyIndex)
     val baseStrokes = currentSnap?.strokes ?: _uiState.value.strokes
-    val nextStrokes = baseStrokes + finishedStrokes
+    val nextStrokes = baseStrokes + processedStrokes
     val nextLayerMap = IdentityHashMap(strokeLayers)
     pushSnapshot(strokes = nextStrokes, strokeLayerIds = nextLayerMap)
     persistCurrentStrokes()
   }
+
+  /**
+   * Applies endpoint-anchored moving-average smoothing proportional to [level] (0f..1f)
+   * to reduce hand jitter while preserving natural pen feel and start/end precision.
+   */
+  private fun smoothStrokeGeometry(stroke: Stroke, level: Float): Stroke? = runCatching {
+    val count = stroke.inputs.size
+    if (count < 5) return stroke
+    val passes = (1 + (level * 3f).toInt()).coerceIn(1, 4)
+    val weight = (level * 0.65f).coerceIn(0.05f, 0.65f)
+    val scratch = StrokeInput()
+    val xs = FloatArray(count)
+    val ys = FloatArray(count)
+    val ts = LongArray(count)
+    val toolTypes = Array(count) { androidx.ink.brush.InputToolType.TOUCH }
+    for (i in 0 until count) {
+      stroke.inputs.populate(i, scratch)
+      xs[i] = scratch.x
+      ys[i] = scratch.y
+      ts[i] = scratch.elapsedTimeMillis
+      toolTypes[i] = scratch.toolType
+    }
+    repeat(passes) {
+      val nextX = xs.copyOf()
+      val nextY = ys.copyOf()
+      for (i in 1 until count - 1) {
+        val avgX = (xs[i - 1] + xs[i] + xs[i + 1]) / 3f
+        val avgY = (ys[i - 1] + ys[i] + ys[i + 1]) / 3f
+        nextX[i] = xs[i] * (1f - weight) + avgX * weight
+        nextY[i] = ys[i] * (1f - weight) + avgY * weight
+      }
+      System.arraycopy(nextX, 0, xs, 0, count)
+      System.arraycopy(nextY, 0, ys, 0, count)
+    }
+    val batch = MutableStrokeInputBatch()
+    for (i in 0 until count) {
+      batch.add(toolTypes[i], xs[i], ys[i], ts[i])
+    }
+    Stroke(brush = stroke.brush, inputs = batch)
+  }.getOrNull()
 
   fun undo() {
     if (historyIndex <= 0) return
@@ -2345,6 +2740,8 @@ class DrawingViewModel(
     private val geminiAiService: GeminiAiService,
     private val textureBitmapStore: AppTextureBitmapStore = AppTextureBitmapStore(),
     private val startInEditMode: Boolean = false,
+    private val startInTextMode: Boolean = false,
+    private val startInAudioSheet: Boolean = false,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -2355,6 +2752,8 @@ class DrawingViewModel(
         geminiAiService = geminiAiService,
         textureBitmapStore = textureBitmapStore,
         startInEditMode = startInEditMode,
+        startInTextMode = startInTextMode,
+        startInAudioSheet = startInAudioSheet,
       ) as T
     }
   }

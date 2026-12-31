@@ -113,6 +113,7 @@ fun FloatingToolbar(
   selectedTool: InkTool,
   selectedColor: Color,
   brushSize: Float,
+  strokeStabilization: Float = 0.25f,
   isEraserMode: Boolean,
   isTapeMode: Boolean = false,
   isTextBoxMode: Boolean = false,
@@ -133,6 +134,8 @@ fun FloatingToolbar(
   onSaveCustomColor: (Color) -> Unit,
   onRemoveCustomColor: (Color) -> Unit,
   onBrushSizeChange: (Float) -> Unit,
+  onStrokeStabilizationChange: (Float) -> Unit = {},
+  onAddCurrentToPenBox: () -> Unit = {},
   onToggleEraser: () -> Unit,
   onToggleTapeMode: () -> Unit = {},
   onToggleTextBoxMode: () -> Unit = {},
@@ -425,6 +428,71 @@ fun FloatingToolbar(
             ),
             modifier = Modifier.fillMaxWidth().testTag("brush_size_slider"),
           )
+
+          // Stroke Stabilization Slider (0% - 100%)
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "Stroke Stabilization",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "${(strokeStabilization.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFF0EA5E9),
+              )
+            }
+            Slider(
+              value = strokeStabilization.coerceIn(0f, 1f),
+              onValueChange = onStrokeStabilizationChange,
+              valueRange = 0f..1f,
+              colors = SliderDefaults.colors(
+                thumbColor = Color(0xFF22D3EE),
+                activeTrackColor = Color(0xFF0EA5E9),
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+              ),
+              modifier = Modifier.fillMaxWidth().testTag("stroke_stabilization_slider"),
+            )
+          }
+
+          // Save current brush preset directly to floating Pen Box
+          Surface(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(14.dp))
+              .clickable(onClick = onAddCurrentToPenBox)
+              .testTag("add_to_pen_box_button"),
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF0EA5E9).copy(alpha = 0.14f),
+            border = androidx.compose.foundation.BorderStroke(
+              1.dp,
+              Color(0xFF22D3EE).copy(alpha = 0.55f),
+            ),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = Color(0xFF0EA5E9),
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = "Add to Pen Box",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          }
 
           HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -973,5 +1041,6 @@ private fun iconForTool(tool: InkTool, selected: Boolean): ImageVector =
     InkTool.HIGHLIGHTER -> Icons.Outlined.BorderColor
     InkTool.DASHED_LINE ->
       if (selected) Icons.Rounded.HorizontalRule else Icons.Outlined.HorizontalRule
+    InkTool.CALLIGRAPHY -> if (selected) Icons.Rounded.Tune else Icons.Outlined.Edit
     InkTool.PENCIL -> if (selected) Icons.Rounded.Edit else Icons.Outlined.Edit
   }

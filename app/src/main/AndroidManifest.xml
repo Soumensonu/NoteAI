@@ -29,6 +29,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.App.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -65,6 +66,90 @@
         <receiver
             android:name=".data.reminders.ReminderBroadcastReceiver"
             android:exported="false" />
+
+        <!-- Modular Home Screen Widget Suite -->
+        <receiver
+            android:name=".ui.widgets.QuickCaptureWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_capture_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_capture_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.PinnedNoteWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_pinned_note_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.aistudio.noteai.widget.TOGGLE_CHECKLIST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pinned_note_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".ui.widgets.PinnedNoteWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_pinned_note_label"
+            android:theme="@style/Theme.NoteAI">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".ui.widgets.ModernStickyNoteWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_modern_sticky_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/modern_sticky_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".ui.widgets.StickyNoteWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_modern_sticky_label"
+            android:theme="@style/Theme.NoteAI">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".ui.widgets.RecentNotesWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_recent_notes_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/recent_notes_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ui.widgets.DailyFlashcardWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_flashcard_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.aistudio.noteai.widget.FLIP_FLASHCARD" />
+                <action android:name="com.aistudio.noteai.widget.NEXT_FLASHCARD" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/daily_flashcard_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

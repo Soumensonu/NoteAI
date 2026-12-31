@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppTextScale
 import com.example.data.model.AppThemeMode
+import com.example.data.model.FavoritePenPreset
+import com.example.data.model.InkTool
 import com.example.data.model.PaperTemplate
 import com.example.ui.theme.FontPack
 import com.example.ui.theme.NotebookThemePreset
@@ -37,6 +39,8 @@ class PreferencesRepository(private val context: Context) {
   private val dictationLanguageKey = stringPreferencesKey("dictation_language_code")
   private val audioClipLabelsKey = stringPreferencesKey("audio_clip_labels_json")
   private val customTagsKey = stringPreferencesKey("custom_user_tags_json")
+  private val strokeStabilizationKey = floatPreferencesKey("ink_stroke_stabilization")
+  private val favoritePensKey = stringPreferencesKey("favorite_pen_presets_json")
 
   val customFavoriteColors: Flow<List<Color>> =
     context.noteAiDataStore.data.map { prefs ->
@@ -104,6 +108,18 @@ class PreferencesRepository(private val context: Context) {
   val customTags: Flow<List<String>> =
     context.noteAiDataStore.data.map { prefs ->
       decodeStringList(prefs[customTagsKey].orEmpty())
+    }
+
+  val strokeStabilization: Flow<Float> =
+    context.noteAiDataStore.data.map { prefs ->
+      (prefs[strokeStabilizationKey] ?: 0.25f).coerceIn(0f, 1f)
+    }
+
+  val favoritePenPresets: Flow<List<FavoritePenPreset>> =
+    context.noteAiDataStore.data.map { prefs ->
+      val raw = prefs[favoritePensKey].orEmpty()
+      if (raw.isBlank()) FavoritePenPreset.defaults()
+      else decodeFavoritePens(raw).ifEmpty { FavoritePenPreset.defaults() }
     }
 
   suspend fun saveFavoriteColor(color: Color) {
@@ -217,6 +233,77 @@ class PreferencesRepository(private val context: Context) {
         prefs[customTagsKey] = encodeStringList(filtered)
       }
     }
+  }
+
+  suspend fun setStrokeStabilization(level: Float) {
+    val clamped = level.coerceIn(0f, 1f)
+    context.noteAiDataStore.edit { prefs -> prefs[strokeStabilizationKey] = clamped }
+  }
+
+  suspend fun addFavoritePenPreset(preset: FavoritePenPreset) {
+    context.noteAiDataStore.edit { prefs ->
+      val raw = prefs[favoritePensKey].orEmpty()
+      val current =
+        if (raw.isBlank()) FavoritePenPreset.defaults().toMutableList()
+        else decodeFavoritePens(raw).toMutableList()
+      // Avoid exact duplicate tool+color+size
+      current.removeAll {
+        it.tool == preset.tool &&
+          it.colorArgb == preset.colorArgb &&
+          kotlin.math.abs(it.size - preset.size) < 0.6f
+      }
+      current.add(0, preset)
+      prefs[favoritePensKey] = encodeFavoritePens(current.take(8))
+    }
+  }
+
+  suspend fun removeFavoritePenPreset(presetId: String) {
+    context.noteAiDataStore.edit { prefs ->
+      val raw = prefs[favoritePensKey].orEmpty()
+      val current =
+        if (raw.isBlank()) FavoritePenPreset.defaults()
+        else decodeFavoritePens(raw)
+      val filtered = current.filterNot { it.id == presetId }
+      prefs[favoritePensKey] = encodeFavoritePens(filtered)
+    }
+  }
+
+  private fun decodeFavoritePens(raw: String): List<FavoritePenPreset> {
+    return try {
+      val arr = org.json.JSONArray(raw)
+      buildList {
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          add(
+            FavoritePenPreset(
+              id = obj.optString("id", java.util.UUID.randomUUID().toString()),
+              tool = InkTool.fromNameOrDefault(obj.optString("tool", InkTool.PRESSURE_PEN.name)),
+              colorArgb = obj.optInt("colorArgb", 0xFF0EA5E9.toInt()),
+              size = obj.optDouble("size", 5.5).toFloat().coerceIn(0.8f, 56f),
+              stabilization = obj.optDouble("stabilization", 0.25).toFloat().coerceIn(0f, 1f),
+              label = obj.optString("label", ""),
+            )
+          )
+        }
+      }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  private fun encodeFavoritePens(list: List<FavoritePenPreset>): String {
+    val arr = org.json.JSONArray()
+    list.forEach { p ->
+      val obj = org.json.JSONObject()
+      obj.put("id", p.id)
+      obj.put("tool", p.tool.name)
+      obj.put("colorArgb", p.colorArgb)
+      obj.put("size", p.size.toDouble())
+      obj.put("stabilization", p.stabilization.toDouble())
+      obj.put("label", p.label)
+      arr.put(obj)
+    }
+    return arr.toString()
   }
 
   private fun decodeStringMap(raw: String): Map<String, String> {

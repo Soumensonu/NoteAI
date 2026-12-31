@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -307,6 +308,7 @@ fun VoiceRecordingGlassBar(
   isPaused: Boolean,
   elapsedMs: Long,
   isVaulted: Boolean,
+  amplitudeSamples: List<Float> = emptyList(),
   onPauseResume: () -> Unit,
   onStopAndSave: () -> Unit,
   onCancel: () -> Unit,
@@ -392,6 +394,40 @@ fun VoiceRecordingGlassBar(
             fontWeight = FontWeight.Bold,
             color = if (visuals.isDark) Color(0xFF67E8F9) else MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+          )
+        }
+      }
+
+      // Live Audio Waveform Visualizer (cyan-to-violet vertical bars driven by real mic amplitude)
+      val bars = remember(amplitudeSamples) {
+        if (amplitudeSamples.isEmpty()) List(28) { 0.14f }
+        else amplitudeSamples.takeLast(28).let { tail ->
+          if (tail.size < 28) List(28 - tail.size) { 0.10f } + tail else tail
+        }
+      }
+      androidx.compose.foundation.Canvas(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(34.dp)
+          .clip(RoundedCornerShape(10.dp))
+          .background(if (visuals.isDark) Color(0xFF0A1120) else Color(0xFFE0F2FE).copy(alpha = 0.6f))
+          .padding(horizontal = 8.dp, vertical = 4.dp)
+          .testTag("voice_live_waveform"),
+      ) {
+        val count = bars.size
+        val step = size.width / count.toFloat()
+        val barWidth = (step * 0.56f).coerceAtLeast(3f)
+        val midY = size.height / 2f
+        val barBrush = Brush.verticalGradient(listOf(Color(0xFF22D3EE), Color(0xFF8B5CF6)))
+        bars.forEachIndexed { idx, rawAmp ->
+          val amp = if (isPaused) rawAmp * 0.45f else rawAmp
+          val barH = (size.height * amp.coerceIn(0.10f, 1f)).coerceAtLeast(4f)
+          val x = idx * step + (step - barWidth) / 2f
+          drawRoundRect(
+            brush = barBrush,
+            topLeft = androidx.compose.ui.geometry.Offset(x, midY - barH / 2f),
+            size = androidx.compose.ui.geometry.Size(barWidth, barH),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f, barWidth / 2f),
           )
         }
       }
@@ -499,6 +535,8 @@ fun VoiceNotePlayerCard(
   onOpenSpeedControls: () -> Unit,
   onRequestRename: () -> Unit,
   onTranscribeClick: () -> Unit,
+  onSummarizeClick: (() -> Unit)? = null,
+  isSummarizing: Boolean = false,
   onAppendTranscript: (String) -> Unit,
   onDeleteClick: () -> Unit,
   isReadOnly: Boolean = false,
@@ -738,6 +776,48 @@ fun VoiceNotePlayerCard(
                   style = MaterialTheme.typography.labelMedium,
                   color = if (isAiConfigured) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+              }
+            }
+
+            if (onSummarizeClick != null) {
+              Surface(
+                modifier =
+                  Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(50))
+                    .clickable(enabled = !isSummarizing && isAiConfigured, onClick = onSummarizeClick)
+                    .testTag("audio_summarize_${clip.id}"),
+                shape = RoundedCornerShape(50),
+                color =
+                  if (isAiConfigured) cyan.copy(alpha = if (visuals.isDark) 0.22f else 0.14f)
+                  else MaterialTheme.colorScheme.surfaceVariant,
+                border =
+                  BorderStroke(
+                    0.9.dp,
+                    if (isAiConfigured) cyan.copy(alpha = 0.60f) else MaterialTheme.colorScheme.outlineVariant,
+                  ),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  if (isSummarizing) {
+                    CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = cyan)
+                  } else {
+                    Icon(
+                      imageVector = Icons.Outlined.AutoAwesome,
+                      contentDescription = null,
+                      modifier = Modifier.size(14.dp),
+                      tint = if (isAiConfigured) cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  Text(
+                    text = if (isSummarizing) "Summarizing…" else "Summarize & Action Items",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isAiConfigured) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
               }
             }
 

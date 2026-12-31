@@ -473,11 +473,11 @@ private fun TexturedNotebookCoverCard(
             )
             Surface(
               shape = RoundedCornerShape(50),
-              color = Color.Black.copy(alpha = 0.62f),
+              color = if (note.isRichPage) Color(0xFF6D28D9).copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.62f),
               modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
             ) {
               Text(
-                text = note.template.shortLabel,
+                text = if (note.isRichPage) "Page" else note.template.shortLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),

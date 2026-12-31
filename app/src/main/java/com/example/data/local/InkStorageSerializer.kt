@@ -84,6 +84,7 @@ object InkStorageSerializer {
       InkTool.MARKER -> StockBrushes.marker()
       InkTool.HIGHLIGHTER -> StockBrushes.highlighter()
       InkTool.DASHED_LINE -> StockBrushes.dashedLine()
+      InkTool.CALLIGRAPHY -> StockBrushes.pressurePen()
       InkTool.PENCIL -> StockBrushes.pressurePen()
     }
 
