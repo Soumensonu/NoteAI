@@ -5,13 +5,13 @@
     <string name="nav_ai_chat">AI চেট</string>
     <string name="nav_settings">ছেটিংছ</string>
     <string name="home_subtitle">ডিজিটেল নোটবুক</string>
-    <string name="home_search_hint">নোট, শ্ৰেণী, AI বিচাৰক…</string>
+    <string name="home_search_hint">নোট, শাখা, AI বিচাৰক…</string>
     <string name="home_pinned_section">পিন কৰা</string>
-    <string name="home_categories_section">শ্ৰেণী আৰু নোটবুক</string>
-    <string name="home_uncategorized_section">অশ্ৰেণীকৃত</string>
+    <string name="home_categories_section">শাখা আৰু নোটবুক</string>
+    <string name="home_uncategorized_section">শাখাবিহীন</string>
     <string name="filter_all">সকলো</string>
     <string name="filter_notes">নোট</string>
-    <string name="filter_categories">শ্ৰেণী</string>
+    <string name="filter_categories">শাখা</string>
     <string name="filter_tags">টেগ</string>
     <string name="filter_pinned">পিন</string>
     <string name="ai_chat_title">মোৰ নোটবুকক সোধক</string>
@@ -56,4 +56,10 @@
     <string name="mode_text_checklist">টেক্সট আৰু তালিকা</string>
     <string name="sticky_board_title">ষ্টিকি নোটছ</string>
     <string name="voice_note_action">ভয়েচ নোট</string>
+    <string name="section_add_subsection">উপ-শাখা যোগ কৰক</string>
+    <string name="vault_lock_and_hide">লক আৰু লুকুৱাওক</string>
+    <string name="vault_unhide_restore">পুনৰ দেখুৱাওক</string>
+    <string name="vault_open_action">ভল্ট খোলক</string>
+    <string name="vault_moved_snackbar">গোপন ভল্টলৈ নিয়া হ\'ল</string>
+    <string name="vault_restored_snackbar">গোপন ভল্টৰ পৰা ঘূৰাই অনা হ\'ল</string>
 </resources>

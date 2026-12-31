@@ -12,6 +12,7 @@ import androidx.ink.storage.decode
 import androidx.ink.storage.encode
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInputBatch
+import com.example.data.model.CanvasLayerMeta
 import com.example.data.model.InkTool
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -30,6 +31,7 @@ data class SerializedBrushMeta(
   val colorArgb: Int,
   val size: Float,
   val epsilon: Float,
+  val layerId: String = CanvasLayerMeta.DEFAULT_INK_LAYER_ID,
 )
 
 /**
@@ -59,6 +61,7 @@ data class EncodedInkPage(
 data class DecodedStroke(
   val stroke: Stroke,
   val tool: InkTool,
+  val layerId: String = CanvasLayerMeta.DEFAULT_INK_LAYER_ID,
 )
 
 /**
@@ -131,6 +134,7 @@ object InkStorageSerializer {
   fun encode(
     strokes: List<Stroke>,
     toolResolver: (Stroke) -> InkTool = ::inferTool,
+    layerResolver: (Stroke) -> String = { CanvasLayerMeta.DEFAULT_INK_LAYER_ID },
   ): EncodedInkPage {
     if (strokes.isEmpty()) {
       return EncodedInkPage(
@@ -155,12 +159,14 @@ object InkStorageSerializer {
         dataOut.write(batchBytes)
 
         val tool = toolResolver(stroke)
+        val layerId = layerResolver(stroke).ifBlank { CanvasLayerMeta.DEFAULT_INK_LAYER_ID }
         brushMetaList.add(
           SerializedBrushMeta(
             toolType = tool.name,
             colorArgb = stroke.brush.composeColor.toArgb(),
             size = stroke.brush.size,
             epsilon = stroke.brush.epsilon,
+            layerId = layerId,
           )
         )
       }
@@ -219,7 +225,13 @@ object InkStorageSerializer {
             ByteArrayInputStream(batchBytes).use { inputStream ->
               StrokeInputBatch.decode(inputStream)
             }
-          decoded.add(DecodedStroke(stroke = Stroke(brush = brush, inputs = inputs), tool = tool))
+          decoded.add(
+            DecodedStroke(
+              stroke = Stroke(brush = brush, inputs = inputs),
+              tool = tool,
+              layerId = meta.layerId.ifBlank { CanvasLayerMeta.DEFAULT_INK_LAYER_ID },
+            )
+          )
         }
       }
     } catch (_: Exception) {

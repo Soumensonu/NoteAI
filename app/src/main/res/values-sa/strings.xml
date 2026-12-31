@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI संवादः</string>
     <string name="nav_settings">विन्यासः</string>
     <string name="home_subtitle">अङ्कीय टिप्पणीपुस्तिका</string>
-    <string name="home_search_hint">टिप्पणीं, पुटकं, AI अन्वेषयतु…</string>
+    <string name="home_search_hint">टिप्पणीं, विभागं, AI अन्वेषयतु…</string>
     <string name="filter_all">सर्वे</string>
     <string name="filter_notes">टिप्पण्यः</string>
-    <string name="filter_categories">पुटकानि</string>
+    <string name="filter_categories">विभागाः</string>
     <string name="filter_tags">चिह्नानि</string>
     <string name="filter_pinned">कीलितानि</string>
     <string name="ai_chat_title">मम पुस्तिकां पृच्छतु</string>
@@ -44,4 +44,10 @@
     <string name="editor_done">समाप्तम्</string>
     <string name="editor_empty_read_hint">अस्यां टिप्पण्यां पाठः नास्ति। लेखनाय सम्पादयतु इति नुदतु।</string>
     <string name="editor_read_only_ink_hint">दर्शनस्थितिः • विवर्धनाय सङ्कोचयतु, लेखनाय सम्पादयतु इति नुदतु</string>
+    <string name="section_add_subsection">उपविभागं योजयतु</string>
+    <string name="vault_lock_and_hide">बध्नीत गोपयत च</string>
+    <string name="vault_unhide_restore">पुनः दर्शयतु</string>
+    <string name="vault_open_action">कोशं उद्घाटयतु</string>
+    <string name="vault_moved_snackbar">गुप्तकोशं नीतम्</string>
+    <string name="vault_restored_snackbar">गुप्तकोशात् प्रत्यानीतम्</string>
 </resources>

@@ -66,6 +66,7 @@ data class BackupStickyNote(
   val isTrashed: Boolean = false,
   val trashedAt: Long? = null,
   val isWidgetPinned: Boolean = false,
+  val isLocked: Boolean = false,
   val createdAt: Long = 0L,
   val updatedAt: Long = 0L,
 )
@@ -116,6 +117,7 @@ data class BackupNotePage(
   val brushMetaJson: String = "[]",
   val backgroundPdfPage: Int? = null,
   val aiSummary: String = "",
+  val canvasMetaJson: String = "",
   val updatedAt: Long = 0L,
 )
 
@@ -314,6 +316,7 @@ class NoteAiBackupManager(
                 brushMetaJson = it.brushMetaJson,
                 backgroundPdfPage = it.backgroundPdfPage,
                 aiSummary = it.aiSummary,
+                canvasMetaJson = it.canvasMetaJson,
                 updatedAt = it.updatedAt,
               )
             },
@@ -366,6 +369,7 @@ class NoteAiBackupManager(
                 isTrashed = it.isTrashed,
                 trashedAt = it.trashedAt,
                 isWidgetPinned = it.isWidgetPinned,
+                isLocked = it.isLocked,
                 createdAt = it.createdAt,
                 updatedAt = it.updatedAt,
               )
@@ -545,7 +549,7 @@ class NoteAiBackupManager(
                 CategoryEntity(
                   id = cat.id,
                   parentId = safeParent,
-                  name = cat.name.ifBlank { "Folder" },
+                  name = cat.name.ifBlank { "Section" },
                   colorHex = cat.colorHex,
                   icon = cat.icon,
                   isPinned = cat.isPinned,
@@ -611,6 +615,7 @@ class NoteAiBackupManager(
                 brushMetaJson = page.brushMetaJson.ifBlank { "[]" },
                 backgroundPdfPage = page.backgroundPdfPage,
                 aiSummary = page.aiSummary,
+                canvasMetaJson = page.canvasMetaJson,
                 updatedAt = page.updatedAt,
               )
             )
@@ -707,6 +712,7 @@ class NoteAiBackupManager(
                   isTrashed = s.isTrashed,
                   trashedAt = s.trashedAt,
                   isWidgetPinned = s.isWidgetPinned,
+                  isLocked = s.isLocked,
                   createdAt = s.createdAt,
                   updatedAt = s.updatedAt,
                 )
@@ -715,7 +721,7 @@ class NoteAiBackupManager(
         }
 
         BackupOperationResult.Success(
-          "Restored ${parsed.notes.size} notes, ${parsed.stickyNotes.size} sticky notes, ${parsed.categories.size} folders, and ${restoredAudioPaths.size} audio clips."
+          "Restored ${parsed.notes.size} notes, ${parsed.stickyNotes.size} sticky notes, ${parsed.categories.size} sections, and ${restoredAudioPaths.size} audio clips."
         )
       } catch (_: Exception) {
         BackupOperationResult.Failure("Restore failed safely; your backup file was not modified.")

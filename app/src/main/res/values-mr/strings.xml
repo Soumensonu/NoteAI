@@ -5,13 +5,13 @@
     <string name="nav_ai_chat">AI चॅट</string>
     <string name="nav_settings">सेटिंग्ज</string>
     <string name="home_subtitle">डिजिटल नोटबुक</string>
-    <string name="home_search_hint">नोट्स, श्रेणी, AI शोधा…</string>
+    <string name="home_search_hint">नोट्स, विभाग, AI शोधा…</string>
     <string name="home_pinned_section">पिन केलेल्या</string>
-    <string name="home_categories_section">श्रेणी आणि नोटबुक</string>
-    <string name="home_uncategorized_section">अवर्गीकृत</string>
+    <string name="home_categories_section">विभाग आणि नोटबुक</string>
+    <string name="home_uncategorized_section">विभाग नाही</string>
     <string name="filter_all">सर्व</string>
     <string name="filter_notes">नोट्स</string>
-    <string name="filter_categories">श्रेणी</string>
+    <string name="filter_categories">विभाग</string>
     <string name="filter_tags">टॅग</string>
     <string name="filter_pinned">पिन</string>
     <string name="ai_chat_title">माझ्या नोटबुकला विचारा</string>
@@ -56,4 +56,10 @@
     <string name="mode_text_checklist">मजकूर व यादी</string>
     <string name="sticky_board_title">स्टिकी नोट्स</string>
     <string name="voice_note_action">व्हॉइस नोट</string>
+    <string name="section_add_subsection">उपविभाग जोडा</string>
+    <string name="vault_lock_and_hide">लॉक करा आणि लपवा</string>
+    <string name="vault_unhide_restore">पुन्हा दाखवा / पुनर्संचयित करा</string>
+    <string name="vault_open_action">व्हॉल्ट उघडा</string>
+    <string name="vault_moved_snackbar">सिक्रेट व्हॉल्टमध्ये हलवले</string>
+    <string name="vault_restored_snackbar">सिक्रेट व्हॉल्टमधून परत आणले</string>
 </resources>

@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI संवाद</string>
     <string name="nav_settings">सेटिंग्स</string>
     <string name="home_subtitle">डिजिटल नोटबुक</string>
-    <string name="home_search_hint">नोट्स, फोल्डर, AI खोजू…</string>
+    <string name="home_search_hint">नोट्स, सेक्शन, AI खोजू…</string>
     <string name="filter_all">सब</string>
     <string name="filter_notes">नोट्स</string>
-    <string name="filter_categories">फोल्डर</string>
+    <string name="filter_categories">सेक्शन</string>
     <string name="filter_tags">टैग</string>
     <string name="filter_pinned">पिन</string>
     <string name="ai_chat_title">हमर नोटबुक सँ पूछू</string>
@@ -44,4 +44,10 @@
     <string name="editor_done">पूरा</string>
     <string name="editor_empty_read_hint">एहि नोट मे एखन कोनो लेख नहि अछि। लिखबाक लेल संपादित करू दबाउ।</string>
     <string name="editor_read_only_ink_hint">देखबाक मोड • ज़ूम लेल पिंच करू, लिखबाक लेल संपादित करू दबाउ</string>
+    <string name="section_add_subsection">उप-सेक्शन जोड़ू</string>
+    <string name="vault_lock_and_hide">लॉक आ नुकाउ</string>
+    <string name="vault_unhide_restore">फेर देखाउ</string>
+    <string name="vault_open_action">वॉल्ट खोलू</string>
+    <string name="vault_moved_snackbar">गुप्त वॉल्ट मे पठाओल गेल</string>
+    <string name="vault_restored_snackbar">गुप्त वॉल्ट सँ वापस आनल गेल</string>
 </resources>

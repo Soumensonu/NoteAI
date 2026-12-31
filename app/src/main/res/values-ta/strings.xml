@@ -5,13 +5,13 @@
     <string name="nav_ai_chat">AI அரட்டை</string>
     <string name="nav_settings">அமைப்புகள்</string>
     <string name="home_subtitle">டிஜிட்டல் குறிப்பேடு</string>
-    <string name="home_search_hint">குறிப்புகள், வகைகள், AI தேடுக…</string>
+    <string name="home_search_hint">குறிப்புகள், பிரிவுகள், AI தேடுக…</string>
     <string name="home_pinned_section">பின் செய்யப்பட்டவை</string>
-    <string name="home_categories_section">வகைகள் மற்றும் குறிப்பேடுகள்</string>
-    <string name="home_uncategorized_section">வகைப்படுத்தப்படாதவை</string>
+    <string name="home_categories_section">பிரிவுகள் மற்றும் குறிப்பேடுகள்</string>
+    <string name="home_uncategorized_section">பிரிவு இல்லை</string>
     <string name="filter_all">அனைத்தும்</string>
     <string name="filter_notes">குறிப்புகள்</string>
-    <string name="filter_categories">வகைகள்</string>
+    <string name="filter_categories">பிரிவுகள்</string>
     <string name="filter_tags">குறிச்சொற்கள்</string>
     <string name="filter_pinned">பின்</string>
     <string name="ai_chat_title">என் குறிப்பேட்டிடம் கேளுங்கள்</string>
@@ -56,4 +56,10 @@
     <string name="mode_text_checklist">உரை &amp; பட்டியல்</string>
     <string name="sticky_board_title">ஸ்டிக்கி குறிப்புகள்</string>
     <string name="voice_note_action">குரல் குறிப்பு</string>
+    <string name="section_add_subsection">துணைப்பிரிவைச் சேர்</string>
+    <string name="vault_lock_and_hide">பூட்டி மறை</string>
+    <string name="vault_unhide_restore">மீண்டும் காட்டு / மீட்டமை</string>
+    <string name="vault_open_action">பெட்டகத்தைத் திற</string>
+    <string name="vault_moved_snackbar">ரகசிய பெட்டகத்திற்கு மாற்றப்பட்டது</string>
+    <string name="vault_restored_snackbar">ரகசிய பெட்டகத்திலிருந்து மீட்கப்பட்டது</string>
 </resources>

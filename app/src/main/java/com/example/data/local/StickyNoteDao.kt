@@ -18,7 +18,7 @@ interface StickyNoteDao {
   @Query("SELECT * FROM sticky_notes WHERE id = :id LIMIT 1")
   suspend fun getById(id: String): StickyNoteEntity?
 
-  @Query("SELECT * FROM sticky_notes WHERE is_trashed = 0 ORDER BY is_widget_pinned DESC, is_pinned DESC, sort_order ASC, updated_at DESC LIMIT 3")
+  @Query("SELECT * FROM sticky_notes WHERE is_trashed = 0 AND is_locked = 0 ORDER BY is_widget_pinned DESC, is_pinned DESC, sort_order ASC, updated_at DESC LIMIT 3")
   suspend fun getTopForWidget(): List<StickyNoteEntity>
 
   @Query("SELECT * FROM sticky_notes ORDER BY created_at ASC")
@@ -50,6 +50,9 @@ interface StickyNoteDao {
 
   @Query("UPDATE sticky_notes SET reminder_at = :reminderAt, updated_at = :updatedAt WHERE id = :id")
   suspend fun updateReminder(id: String, reminderAt: Long?, updatedAt: Long)
+
+  @Query("UPDATE sticky_notes SET is_locked = :isLocked, is_widget_pinned = CASE WHEN :isLocked = 1 THEN 0 ELSE is_widget_pinned END, is_pinned = CASE WHEN :isLocked = 1 THEN 0 ELSE is_pinned END, updated_at = :updatedAt WHERE id = :id")
+  suspend fun updateLocked(id: String, isLocked: Boolean, updatedAt: Long)
 
   @Query("UPDATE sticky_notes SET is_trashed = 1, trashed_at = :trashedAt, is_pinned = 0, is_widget_pinned = 0, reminder_at = NULL, updated_at = :trashedAt WHERE id = :id")
   suspend fun moveToTrash(id: String, trashedAt: Long)

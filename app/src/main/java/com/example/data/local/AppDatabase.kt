@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     NoteAudioEntity::class,
     StickyNoteEntity::class,
   ],
-  version = 5,
+  version = 7,
   exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -354,6 +354,54 @@ abstract class AppDatabase : RoomDatabase() {
         }
       }
 
+    /**
+     * Non-destructive migration from Room v5 to v6.
+     * Adds `is_locked` (default 0) to `sticky_notes` so individual sticky notes can be
+     * locked and hidden inside the Secret Vault while preserving all existing data.
+     */
+    val MIGRATION_5_6: Migration =
+      object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          var exists = false
+          db.query("PRAGMA table_info(`sticky_notes`)").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+              if (nameIdx >= 0 && cursor.getString(nameIdx) == "is_locked") {
+                exists = true
+                break
+              }
+            }
+          }
+          if (!exists) {
+            db.execSQL("ALTER TABLE `sticky_notes` ADD COLUMN `is_locked` INTEGER NOT NULL DEFAULT 0")
+          }
+        }
+      }
+
+    /**
+     * Non-destructive migration from Room v6 to v7.
+     * Adds `canvas_meta_json` (default '') to `note_pages` for Canvas Layers,
+     * floating Text Boxes, and floating Canvas Images while preserving all existing strokes.
+     */
+    val MIGRATION_6_7: Migration =
+      object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          var exists = false
+          db.query("PRAGMA table_info(`note_pages`)").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+              if (nameIdx >= 0 && cursor.getString(nameIdx) == "canvas_meta_json") {
+                exists = true
+                break
+              }
+            }
+          }
+          if (!exists) {
+            db.execSQL("ALTER TABLE `note_pages` ADD COLUMN `canvas_meta_json` TEXT NOT NULL DEFAULT ''")
+          }
+        }
+      }
+
     @Volatile private var instance: AppDatabase? = null
 
     fun getInstance(context: Context): AppDatabase {
@@ -365,7 +413,14 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 DATABASE_NAME,
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+              .addMigrations(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+                MIGRATION_6_7,
+              )
               .build()
               .also { instance = it }
         }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SettingsBrightness
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -929,7 +930,7 @@ internal fun BackupAndSyncSubScreen(
         }
 
         Text(
-          text = "Backs up all notes, ink strokes, folders, tags, tapes, PDFs, audio clips, and AI chats into your private Google Drive app folder. Your Gemini API key and App Lock PIN are never uploaded.",
+          text = "Backs up all notes, ink strokes, sections, tags, tapes, PDFs, audio clips, and AI chats into your private Google Drive app folder. Your Gemini API key and App Lock PIN are never uploaded.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1030,7 +1031,7 @@ internal fun BackupAndSyncSubScreen(
       SettingsGlassCard(title = "Local ZIP Backup & Restore") {
         Text(lastBackupLabel, style = MaterialTheme.typography.titleSmall)
         Text(
-          text = "Save all notes, drawings, folders, tags, tapes, PDFs, audio clips, and AI chats into one portable ZIP file.",
+          text = "Save all notes, drawings, sections, tags, tapes, PDFs, audio clips, and AI chats into one portable ZIP file.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1086,7 +1087,9 @@ internal fun BackupAndSyncSubScreen(
 @Composable
 internal fun SecuritySubScreen(
   securitySettings: SecuritySettingsSnapshot,
+  vaultItemCount: Int = 0,
   deviceSupportsBiometric: Boolean,
+  onOpenSecretVault: () -> Unit = {},
   onToggleLock: (Boolean) -> Unit,
   onSetOrChangePin: () -> Unit,
   onRemovePin: () -> Unit,
@@ -1183,6 +1186,51 @@ internal fun SecuritySubScreen(
         }
       }
     }
+
+    item(key = "vault_card") {
+      SettingsGlassCard(title = stringResource(R.string.settings_vault_title)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFF0EA5E9).copy(alpha = if (visuals.isDark) 0.22f else 0.14f),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Shield,
+              contentDescription = null,
+              tint = if (visuals.isDark) Color(0xFF67E8F9) else Color(0xFF0284C7),
+              modifier = Modifier.padding(10.dp).size(20.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (vaultItemCount > 0) stringResource(R.string.vault_hub_subtitle_count, vaultItemCount)
+              else stringResource(R.string.vault_hub_subtitle_empty),
+              style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+              text = stringResource(R.string.vault_auto_lock_hint),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        Button(
+          onClick = onOpenSecretVault,
+          modifier = Modifier.testTag("settings_open_vault_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Shield,
+            contentDescription = null,
+            modifier = Modifier.padding(end = 6.dp).size(18.dp),
+          )
+          Text(stringResource(R.string.vault_open_button))
+        }
+      }
+    }
   }
 }
 
@@ -1207,9 +1255,9 @@ internal fun OrganizationSubScreen(
     onBack = onBack,
   ) {
     item(key = "org_categories") {
-      SettingsGlassCard(title = "Folders (${categories.size})") {
+      SettingsGlassCard(title = "Sections (${categories.size})") {
         if (categories.isEmpty()) {
-          Text("No folders created yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text("No sections created yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             categories.forEachIndexed { idx, cat ->
@@ -1240,7 +1288,7 @@ internal fun OrganizationSubScreen(
         }
         TextButton(onClick = onCreateCategory) {
           Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-          Text(" Add folder")
+          Text(" Add section")
         }
       }
     }
@@ -1376,7 +1424,7 @@ internal fun AboutSubScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           TokenStatColumn("Notes", noteCount.toLong())
-          TokenStatColumn("Folders", categoryCount.toLong())
+          TokenStatColumn("Sections", categoryCount.toLong())
           TokenStatColumn("Tags", tagCount.toLong())
           TokenStatColumn("Links", linkCount.toLong())
         }

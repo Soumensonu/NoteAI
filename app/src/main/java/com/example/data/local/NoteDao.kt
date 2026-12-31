@@ -103,7 +103,7 @@ interface NoteDao {
   @Query("UPDATE notes SET reminder_at = :reminderAt, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
   suspend fun updateNoteReminder(noteId: String, reminderAt: Long?, updatedAt: Long, syncStatus: String)
 
-  @Query("UPDATE notes SET is_locked = :isLocked, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
+  @Query("UPDATE notes SET is_locked = :isLocked, is_pinned = CASE WHEN :isLocked = 1 THEN 0 ELSE is_pinned END, updated_at = :updatedAt, sync_status = :syncStatus WHERE id = :noteId")
   suspend fun updateNoteLocked(noteId: String, isLocked: Boolean, updatedAt: Long, syncStatus: String)
 
   @Query("UPDATE notes SET is_trashed = 1, trashed_at = :trashedAt, is_pinned = 0, reminder_at = NULL, updated_at = :trashedAt WHERE id = :noteId")

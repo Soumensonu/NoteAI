@@ -5,13 +5,13 @@
     <string name="nav_ai_chat">AI ചാറ്റ്</string>
     <string name="nav_settings">ക്രമീകരണങ്ങൾ</string>
     <string name="home_subtitle">ഡിജിറ്റൽ നോട്ട്ബുക്ക്</string>
-    <string name="home_search_hint">കുറിപ്പുകൾ, വിഭാഗങ്ങൾ, AI തിരയൂ…</string>
+    <string name="home_search_hint">കുറിപ്പുകൾ, സെക്ഷനുകൾ, AI തിരയൂ…</string>
     <string name="home_pinned_section">പിൻ ചെയ്തവ</string>
-    <string name="home_categories_section">വിഭാഗങ്ങളും നോട്ട്ബുക്കുകളും</string>
-    <string name="home_uncategorized_section">തരംതിരിക്കാത്തവ</string>
+    <string name="home_categories_section">സെക്ഷനുകളും നോട്ട്ബുക്കുകളും</string>
+    <string name="home_uncategorized_section">സെക്ഷനില്ലാത്തവ</string>
     <string name="filter_all">എല്ലാം</string>
     <string name="filter_notes">കുറിപ്പുകൾ</string>
-    <string name="filter_categories">വിഭാഗങ്ങൾ</string>
+    <string name="filter_categories">സെക്ഷനുകൾ</string>
     <string name="filter_tags">ടാഗുകൾ</string>
     <string name="filter_pinned">പിൻ</string>
     <string name="ai_chat_title">എന്റെ നോട്ട്ബുക്കിനോട് ചോദിക്കൂ</string>
@@ -56,4 +56,10 @@
     <string name="mode_text_checklist">ടെക്സ്റ്റും ലിസ്റ്റും</string>
     <string name="sticky_board_title">സ്റ്റിക്കി നോട്ട്സ്</string>
     <string name="voice_note_action">വോയ്സ് നോട്ട്</string>
+    <string name="section_add_subsection">ഉപസെക്ഷൻ ചേർക്കുക</string>
+    <string name="vault_lock_and_hide">ലോക്ക് ചെയ്ത് മറയ്ക്കുക</string>
+    <string name="vault_unhide_restore">വീണ്ടും കാണിക്കുക</string>
+    <string name="vault_open_action">വോൾട്ട് തുറക്കുക</string>
+    <string name="vault_moved_snackbar">സീക്രട്ട് വോൾട്ടിലേക്ക് മാറ്റി</string>
+    <string name="vault_restored_snackbar">സീക്രട്ട് വോൾട്ടിൽ നിന്ന് വീണ്ടെടുത്തു</string>
 </resources>

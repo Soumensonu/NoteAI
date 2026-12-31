@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Add
@@ -105,6 +106,7 @@ fun StickyNotesBoardContent(
   onToggleWidgetPin: (StickyNoteItem) -> Unit,
   onMoveSticky: (fromIndex: Int, toIndex: Int) -> Unit,
   onSetReminder: (StickyNoteItem, Long?) -> Unit,
+  onLockHideSticky: (StickyNoteItem) -> Unit = {},
   onDeleteToTrash: (StickyNoteItem) -> Unit,
   initialEditStickyId: String? = null,
   onInitialEditConsumed: () -> Unit = {},
@@ -326,6 +328,7 @@ fun StickyNotesBoardContent(
             },
             onMoveLeft = { onMoveSticky(index, index - 1) },
             onMoveRight = { onMoveSticky(index, index + 1) },
+            onLockHide = { onLockHideSticky(item) },
             onToggleChecklistItem = { checkId ->
               val current = NoteContentJsonHelper.parseChecklist(item.checklistJson)
               val updated = current.map {
@@ -349,6 +352,10 @@ fun StickyNotesBoardContent(
       },
       onRequestReminder = {
         reminderTarget = target
+      },
+      onLockHide = {
+        onLockHideSticky(target)
+        editingSticky = null
       },
       onDelete = {
         onDeleteToTrash(target)
@@ -382,6 +389,7 @@ private fun StickyNoteCard(
   onCycleColor: () -> Unit,
   onMoveLeft: () -> Unit,
   onMoveRight: () -> Unit,
+  onLockHide: () -> Unit,
   onToggleChecklistItem: (String) -> Unit,
 ) {
   val rawTint = Color(if (isDark) item.color.darkHex else item.color.lightHex)
@@ -452,6 +460,17 @@ private fun StickyNoteCard(
               contentDescription = stringResource(R.string.sticky_pin_widget),
               tint = if (item.isWidgetPinned) accent else mutedColor,
               modifier = Modifier.size(17.dp),
+            )
+          }
+          IconButton(
+            onClick = onLockHide,
+            modifier = Modifier.testTag("sticky_lock_btn_${item.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Lock,
+              contentDescription = stringResource(R.string.vault_lock_and_hide),
+              tint = mutedColor,
+              modifier = Modifier.size(16.dp),
             )
           }
           IconButton(
@@ -606,6 +625,7 @@ fun StickyNoteEditorDialog(
   onDismiss: () -> Unit,
   onSave: (StickyNoteItem) -> Unit,
   onRequestReminder: () -> Unit,
+  onLockHide: () -> Unit = {},
   onDelete: () -> Unit,
 ) {
   var title by remember(item.id) { mutableStateOf(item.title) }
@@ -634,6 +654,13 @@ fun StickyNoteEditorDialog(
           style = MaterialTheme.typography.headlineSmall,
         )
         Row {
+          IconButton(onClick = onLockHide) {
+            Icon(
+              Icons.Outlined.Lock,
+              contentDescription = stringResource(R.string.vault_lock_and_hide),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
           IconButton(onClick = onRequestReminder) {
             Icon(
               Icons.Outlined.Alarm,
@@ -1043,6 +1070,7 @@ fun StickyNotesStandaloneScreen(
   onToggleWidgetPin: (StickyNoteItem) -> Unit,
   onMoveSticky: (Int, Int) -> Unit,
   onSetReminder: (StickyNoteItem, Long?) -> Unit,
+  onLockHideSticky: (StickyNoteItem) -> Unit = {},
   onDeleteToTrash: (StickyNoteItem) -> Unit,
   initialEditStickyId: String? = null,
   onInitialEditConsumed: () -> Unit = {},
@@ -1102,6 +1130,7 @@ fun StickyNotesStandaloneScreen(
           onToggleWidgetPin = onToggleWidgetPin,
           onMoveSticky = onMoveSticky,
           onSetReminder = onSetReminder,
+          onLockHideSticky = onLockHideSticky,
           onDeleteToTrash = onDeleteToTrash,
           initialEditStickyId = initialEditStickyId,
           onInitialEditConsumed = onInitialEditConsumed,

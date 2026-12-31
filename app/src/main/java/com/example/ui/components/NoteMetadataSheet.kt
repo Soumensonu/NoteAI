@@ -116,7 +116,7 @@ fun NoteMetadataSheet(
   val activeCategoryLabel =
     note.categoryId?.let { id ->
       CategoryHierarchyHelper.breadcrumbPath(id, allCategories).joinToString(" › ") { it.name }
-    } ?: "No Folder"
+    } ?: "No Section"
 
   val notesById = remember(allNotes) { allNotes.associateBy { it.id } }
   val linkedTargetIds = remember(outgoingLinks) { outgoingLinks.map { it.targetNoteId }.toSet() }
@@ -258,7 +258,7 @@ fun NoteMetadataSheet(
       // Category Picker
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-          text = "Folder",
+          text = "Section",
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -303,7 +303,7 @@ fun NoteMetadataSheet(
             onDismissRequest = { showCategoryPicker = false },
           ) {
             DropdownMenuItem(
-              text = { Text("No Folder") },
+              text = { Text("No Section") },
               leadingIcon = {
                 Icon(Icons.Rounded.FolderOff, contentDescription = null, modifier = Modifier.size(18.dp))
               },

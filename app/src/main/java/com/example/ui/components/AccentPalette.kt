@@ -65,7 +65,7 @@ data class CategoryIconChoice(val key: String, val label: String, val icon: Imag
 
 val CategoryIconChoices: List<CategoryIconChoice> =
   listOf(
-    CategoryIconChoice("folder", "Folder", Icons.Rounded.Folder),
+    CategoryIconChoice("folder", "Section", Icons.Rounded.Folder),
     CategoryIconChoice("lock", "Lock", Icons.Rounded.Lock),
     CategoryIconChoice("key", "Key", Icons.Rounded.VpnKey),
     CategoryIconChoice("shield", "Shield", Icons.Rounded.Shield),

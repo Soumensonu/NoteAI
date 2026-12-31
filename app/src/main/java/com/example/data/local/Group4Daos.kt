@@ -36,6 +36,9 @@ interface NoteTapeDao {
   @Query("DELETE FROM note_tapes WHERE id = :tapeId")
   suspend fun deleteTapeById(tapeId: String)
 
+  @Query("DELETE FROM note_tapes WHERE note_id = :noteId AND page_index = :pageIndex")
+  suspend fun deleteTapesForPage(noteId: String, pageIndex: Int)
+
   @Query("DELETE FROM note_tapes")
   suspend fun deleteAllTapes()
 }

@@ -47,10 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
 import com.example.data.model.NoteItem
@@ -80,6 +83,8 @@ fun CategoryDetailScreen(
   onRequestEditCategory: (CategoryItem) -> Unit,
   onRequestMoveCategory: (CategoryItem) -> Unit,
   onToggleCategoryPin: (CategoryItem) -> Unit,
+  onLockHideCategory: (CategoryItem) -> Unit = {},
+  onLockHideNote: (NoteItem) -> Unit = {},
   onRequestDeleteCategory: (CategoryItem) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -106,7 +111,7 @@ fun CategoryDetailScreen(
 
   if (category == null) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      Text("Folder not found", style = MaterialTheme.typography.titleMedium)
+      Text("Section not found", style = MaterialTheme.typography.titleMedium)
     }
     return
   }
@@ -167,7 +172,7 @@ fun CategoryDetailScreen(
               },
             )
             DropdownMenuItem(
-              text = { Text("Add Subfolder") },
+              text = { Text(stringResource(R.string.section_add_subsection)) },
               leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp)) },
               onClick = {
                 showMenu = false
@@ -188,6 +193,14 @@ fun CategoryDetailScreen(
               onClick = {
                 showMenu = false
                 onRequestMoveCategory(category)
+              },
+            )
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.vault_lock_and_hide)) },
+              leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+              onClick = {
+                showMenu = false
+                onLockHideCategory(category)
               },
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
@@ -267,7 +280,7 @@ fun CategoryDetailScreen(
         )
         AssistChip(
           onClick = { onRequestCreateSubcategory(category.id) },
-          label = { Text("Subfolder") },
+          label = { Text("Subsection") },
           leadingIcon = {
             Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(17.dp))
           },
@@ -283,7 +296,7 @@ fun CategoryDetailScreen(
         if (childCategories.isNotEmpty()) {
           item(key = "subcats_header") {
             Text(
-              text = "SUBFOLDERS (${childCategories.size})",
+              text = "SUBSECTIONS (${childCategories.size})",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -362,6 +375,7 @@ fun CategoryDetailScreen(
               onOpen = { onOpenNote(note.id) },
               onOpenMetadata = { onOpenNoteMetadata(note) },
               onTogglePin = { onToggleNotePin(note) },
+              onLockHide = { onLockHideNote(note) },
               onDelete = { onRequestDeleteNote(note) },
             )
           }

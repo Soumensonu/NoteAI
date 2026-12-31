@@ -22,8 +22,19 @@ import com.example.data.media.ExportPageData
 import com.example.data.media.PdfDocumentHelper
 import com.example.data.media.RecordedAudioResult
 import com.example.data.media.NoteImageHelper
+import com.example.data.media.NoteVideoHelper
 import com.example.data.model.ChecklistItem
 import com.example.data.model.NoteContentJsonHelper
+import com.example.data.model.CanvasImageItem
+import com.example.data.model.CanvasLayerKind
+import com.example.data.model.CanvasLayerMeta
+import com.example.data.model.CanvasMetaJsonHelper
+import com.example.data.model.CanvasPageMeta
+import com.example.data.model.CanvasShapeItem
+import com.example.data.model.CanvasShapeKind
+import com.example.data.model.CanvasTableItem
+import com.example.data.model.CanvasTextBoxItem
+import com.example.data.model.CanvasVideoItem
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
 import com.example.data.model.InkTool
@@ -32,6 +43,8 @@ import com.example.data.model.NoteLinkItem
 import com.example.data.model.PaperTemplate
 import com.example.data.model.SyncStatus
 import com.example.data.model.TagItem
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import com.example.data.remote.AiActionType
 import com.example.data.remote.AiRequest
 import com.example.data.remote.AiResponse
@@ -94,6 +107,49 @@ data class DrawingUiState(
   val reminderAt: Long? = null,
   val isLocked: Boolean = false,
   val isEditing: Boolean = false,
+  // Layers, Floating Canvas Text Boxes & Canvas Images
+  val layers: List<CanvasLayerMeta> = CanvasLayerMeta.defaultLayers(),
+  val activeLayerId: String = CanvasLayerMeta.DEFAULT_INK_LAYER_ID,
+  val strokeLayerIds: Map<Stroke, String> = emptyMap(),
+  val textBoxes: List<CanvasTextBoxItem> = emptyList(),
+  val canvasImages: List<CanvasImageItem> = emptyList(),
+  val selectedTextBoxId: String? = null,
+  val editingTextBoxId: String? = null,
+  val selectedImageId: String? = null,
+  val isTextBoxMode: Boolean = false,
+  val isLayersPanelOpen: Boolean = false,
+  val isImageSourceSheetOpen: Boolean = false,
+  // 6 Pro Canvas Tools (Shape, Ruler, Lasso, Table, Video, Pointer)
+  val shapes: List<CanvasShapeItem> = emptyList(),
+  val tables: List<CanvasTableItem> = emptyList(),
+  val videos: List<CanvasVideoItem> = emptyList(),
+  val selectedShapeId: String? = null,
+  val selectedTableId: String? = null,
+  val selectedVideoId: String? = null,
+  val isShapeMode: Boolean = false,
+  val selectedShapeKind: CanvasShapeKind = CanvasShapeKind.RECTANGLE,
+  val shapeColorHex: String = "#0EA5E9",
+  val shapeStrokeWidthDp: Float = 3f,
+  val shapeFilled: Boolean = false,
+  val isRulerActive: Boolean = false,
+  val rulerState: RulerState = RulerState(),
+  val isLassoMode: Boolean = false,
+  val lassoSelection: LassoSelectionState = LassoSelectionState(),
+  val isTablePickerOpen: Boolean = false,
+  val activeVideoToPlay: CanvasVideoItem? = null,
+  val isPointerMode: Boolean = false,
+  val laserColorHex: String = "#FF2D55",
+)
+
+private data class CanvasHistorySnapshot(
+  val strokes: List<Stroke>,
+  val strokeLayerIds: Map<Stroke, String>,
+  val textBoxes: List<CanvasTextBoxItem>,
+  val images: List<CanvasImageItem>,
+  val shapes: List<CanvasShapeItem>,
+  val tables: List<CanvasTableItem>,
+  val videos: List<CanvasVideoItem>,
+  val tapes: List<NoteTapeEntity>,
 )
 
 data class NoteMetadataBundle(
@@ -236,11 +292,12 @@ class DrawingViewModel(
   private val toolSizes: MutableMap<InkTool, Float> =
     InkTool.entries.associateWith { it.defaultSize }.toMutableMap()
 
-  // Tracks exact InkTool identity per Stroke instance (so Pencil vs PressurePen round-trips cleanly)
+  // Tracks exact InkTool & layerId identity per Stroke instance
   private val strokeTools = IdentityHashMap<Stroke, InkTool>()
+  private val strokeLayers = IdentityHashMap<Stroke, String>()
 
-  // Linear Undo / Redo history stacks of lightweight immutable Stroke references (never Bitmaps)
-  private val history = mutableListOf<List<Stroke>>()
+  // Unified Linear Undo / Redo history across Ink strokes, Recall Tape, Text Boxes & Images
+  private val history = mutableListOf<CanvasHistorySnapshot>()
   private var historyIndex = -1
   private val maxHistorySize = 60
 
@@ -303,6 +360,8 @@ class DrawingViewModel(
   ) {
     val safeIndex = pageIndex.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
     val decodedStrokes = noteRepository.loadPageStrokes(noteId, pageIndex = safeIndex)
+    val pageMeta = noteRepository.loadPageCanvasMeta(noteId, pageIndex = safeIndex)
+    val pageTapesList = noteRepository.getTapesForPage(noteId, pageIndex = safeIndex)
     val savedSummary = noteRepository.getPageAiSummary(noteId, pageIndex = safeIndex)
     val pdfBitmap =
       if (!pdfPath.isNullOrBlank()) {
@@ -312,14 +371,32 @@ class DrawingViewModel(
       }
 
     strokeTools.clear()
+    strokeLayers.clear()
+    val validLayerIds = pageMeta.layers.map { it.id }.toSet()
     val loadedList =
       decodedStrokes.map { decoded ->
         strokeTools[decoded.stroke] = decoded.tool
+        val resolvedLayer =
+          if (decoded.layerId in validLayerIds) decoded.layerId
+          else CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+        strokeLayers[decoded.stroke] = resolvedLayer
         decoded.stroke
       }
+    val layerSnapshot = IdentityHashMap(strokeLayers)
 
     history.clear()
-    history.add(loadedList)
+    history.add(
+      CanvasHistorySnapshot(
+        strokes = loadedList,
+        strokeLayerIds = layerSnapshot,
+        textBoxes = pageMeta.textBoxes,
+        images = pageMeta.images,
+        shapes = pageMeta.shapes,
+        tables = pageMeta.tables,
+        videos = pageMeta.videos,
+        tapes = pageTapesList,
+      )
+    )
     historyIndex = 0
     activePageIndexFlow.value = safeIndex
 
@@ -329,6 +406,24 @@ class DrawingViewModel(
         template = template,
         syncStatus = syncStatus,
         strokes = loadedList,
+        strokeLayerIds = layerSnapshot,
+        layers = pageMeta.layers,
+        activeLayerId = pageMeta.activeLayerId,
+        textBoxes = pageMeta.textBoxes,
+        canvasImages = pageMeta.images,
+        shapes = pageMeta.shapes,
+        tables = pageMeta.tables,
+        videos = pageMeta.videos,
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+        lassoSelection = LassoSelectionState(),
+        isTextBoxMode = false,
+        isShapeMode = false,
+        isLassoMode = false,
         savedAiSummary = savedSummary,
         currentPageIndex = safeIndex,
         totalPageCount = totalPages,
@@ -366,6 +461,17 @@ class DrawingViewModel(
         brushSize = nextBrush.size,
         isEraserMode = false,
         isTapeMode = false,
+        isTextBoxMode = false,
+        isShapeMode = false,
+        isLassoMode = false,
+        isPointerMode = false,
+        lassoSelection = LassoSelectionState(),
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
       )
     }
   }
@@ -387,6 +493,7 @@ class DrawingViewModel(
         selectedColor = opaqueColor,
         isEraserMode = false,
         isTapeMode = false,
+        isTextBoxMode = false,
       )
     }
   }
@@ -419,21 +526,56 @@ class DrawingViewModel(
   fun toggleEraserMode() {
     _uiState.update { state ->
       val next = !state.isEraserMode
-      state.copy(isEraserMode = next, isTapeMode = if (next) false else state.isTapeMode)
+      state.copy(
+        isEraserMode = next,
+        isTapeMode = if (next) false else state.isTapeMode,
+        isTextBoxMode = if (next) false else state.isTextBoxMode,
+        isShapeMode = if (next) false else state.isShapeMode,
+        isLassoMode = if (next) false else state.isLassoMode,
+        isPointerMode = if (next) false else state.isPointerMode,
+        lassoSelection = LassoSelectionState(),
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+      )
     }
   }
 
   fun setEraserMode(enabled: Boolean) {
     _uiState.update { state ->
-      state.copy(isEraserMode = enabled, isTapeMode = if (enabled) false else state.isTapeMode)
+      state.copy(
+        isEraserMode = enabled,
+        isTapeMode = if (enabled) false else state.isTapeMode,
+        isTextBoxMode = if (enabled) false else state.isTextBoxMode,
+        isShapeMode = if (enabled) false else state.isShapeMode,
+        isLassoMode = if (enabled) false else state.isLassoMode,
+        isPointerMode = if (enabled) false else state.isPointerMode,
+      )
     }
   }
 
-  // Group 4: Active Recall Tape Mode
+  // Group 4: Active Recall Tape Mode (tracked in unified Undo/Redo history)
   fun toggleTapeMode() {
     _uiState.update { state ->
       val next = !state.isTapeMode
-      state.copy(isTapeMode = next, isEraserMode = if (next) false else state.isEraserMode)
+      state.copy(
+        isTapeMode = next,
+        isEraserMode = if (next) false else state.isEraserMode,
+        isTextBoxMode = if (next) false else state.isTextBoxMode,
+        isShapeMode = if (next) false else state.isShapeMode,
+        isLassoMode = if (next) false else state.isLassoMode,
+        isPointerMode = if (next) false else state.isPointerMode,
+        lassoSelection = LassoSelectionState(),
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+      )
     }
   }
 
@@ -456,20 +598,959 @@ class DrawingViewModel(
         isRevealed = false,
         createdAt = System.currentTimeMillis(),
       )
+    val nextTapes = currentHistoryTapes() + tape
+    pushSnapshot(tapes = nextTapes)
     viewModelScope.launch { noteRepository.saveTape(tape) }
   }
 
   fun toggleTapeReveal(tape: NoteTapeEntity) {
-    viewModelScope.launch { noteRepository.setTapeRevealed(tape.id, !tape.isRevealed) }
+    val toggled = tape.copy(isRevealed = !tape.isRevealed)
+    val nextTapes = currentHistoryTapes().map { if (it.id == tape.id) toggled else it }
+    pushSnapshot(tapes = nextTapes)
+    viewModelScope.launch { noteRepository.setTapeRevealed(tape.id, toggled.isRevealed) }
   }
 
   fun deleteTape(tapeId: String) {
+    val nextTapes = currentHistoryTapes().filterNot { it.id == tapeId }
+    pushSnapshot(tapes = nextTapes)
     viewModelScope.launch { noteRepository.deleteTape(tapeId) }
   }
 
   fun setAllTapesRevealed(revealed: Boolean) {
     val pageIdx = _uiState.value.currentPageIndex
+    val nextTapes = currentHistoryTapes().map { it.copy(isRevealed = revealed) }
+    pushSnapshot(tapes = nextTapes)
     viewModelScope.launch { noteRepository.setAllTapesRevealed(noteId, pageIdx, revealed) }
+  }
+
+  private fun currentHistoryTapes(): List<NoteTapeEntity> =
+    history.getOrNull(historyIndex)?.tapes ?: pageTapes.value
+
+  // Canvas Text Box Tool (`T`)
+  fun toggleTextBoxMode() {
+    _uiState.update { state ->
+      val next = !state.isTextBoxMode
+      state.copy(
+        isTextBoxMode = next,
+        isEraserMode = if (next) false else state.isEraserMode,
+        isTapeMode = if (next) false else state.isTapeMode,
+        isShapeMode = if (next) false else state.isShapeMode,
+        isLassoMode = if (next) false else state.isLassoMode,
+        isPointerMode = if (next) false else state.isPointerMode,
+        lassoSelection = LassoSelectionState(),
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+      )
+    }
+  }
+
+  fun placeTextBox(x: Float, y: Float) {
+    val state = _uiState.value
+    val mediaLayer = state.layers.firstOrNull { it.kind == CanvasLayerKind.MEDIA }
+    if (mediaLayer != null && mediaLayer.isLocked) return
+    val newBox =
+      CanvasTextBoxItem(
+        x = (x - 80f).coerceAtLeast(16f),
+        y = (y - 36f).coerceAtLeast(120f),
+        width = 480f,
+        height = 170f,
+        text = "",
+        fontSizeSp = 17f,
+        colorHex = "#0F172A",
+        isBold = false,
+        isHighlighted = false,
+        layerId = mediaLayer?.id ?: CanvasLayerMeta.DEFAULT_MEDIA_LAYER_ID,
+      )
+    val nextBoxes = state.textBoxes + newBox
+    pushSnapshot(textBoxes = nextBoxes)
+    _uiState.update {
+      it.copy(
+        isTextBoxMode = false,
+        selectedTextBoxId = newBox.id,
+        editingTextBoxId = newBox.id,
+        selectedImageId = null,
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun selectTextBox(id: String?) {
+    _uiState.update {
+      it.copy(
+        selectedTextBoxId = id,
+        editingTextBoxId = if (it.editingTextBoxId == id) id else null,
+        selectedImageId = if (id != null) null else it.selectedImageId,
+      )
+    }
+  }
+
+  fun startEditingTextBox(id: String?) {
+    _uiState.update {
+      it.copy(
+        selectedTextBoxId = id ?: it.selectedTextBoxId,
+        editingTextBoxId = id,
+      )
+    }
+  }
+
+  fun moveResizeTextBox(
+    id: String,
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+    commitHistory: Boolean,
+  ) {
+    val nextBoxes =
+      _uiState.value.textBoxes.map { box ->
+        if (box.id == id) box.copy(x = x, y = y, width = width, height = height) else box
+      }
+    if (commitHistory) {
+      pushSnapshot(textBoxes = nextBoxes)
+      persistCanvasMeta()
+    } else {
+      _uiState.update { it.copy(textBoxes = nextBoxes) }
+    }
+  }
+
+  fun updateTextBoxStyle(updated: CanvasTextBoxItem) {
+    val nextBoxes = _uiState.value.textBoxes.map { if (it.id == updated.id) updated else it }
+    pushSnapshot(textBoxes = nextBoxes)
+    persistCanvasMeta()
+  }
+
+  fun deleteTextBox(id: String) {
+    val nextBoxes = _uiState.value.textBoxes.filterNot { it.id == id }
+    pushSnapshot(textBoxes = nextBoxes)
+    _uiState.update {
+      it.copy(
+        selectedTextBoxId = if (it.selectedTextBoxId == id) null else it.selectedTextBoxId,
+        editingTextBoxId = if (it.editingTextBoxId == id) null else it.editingTextBoxId,
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  // Canvas Image Input Tool (Gallery / Camera)
+  fun openImageSourceSheet() {
+    _uiState.update { it.copy(isImageSourceSheetOpen = true) }
+  }
+
+  fun closeImageSourceSheet() {
+    _uiState.update { it.copy(isImageSourceSheetOpen = false) }
+  }
+
+  fun addCanvasImage(imagePath: String) {
+    val state = _uiState.value
+    val mediaLayer = state.layers.firstOrNull { it.kind == CanvasLayerKind.MEDIA }
+    val width = (lastCanvasWidthPx * 0.56f).coerceIn(260f, 640f)
+    val height = (width * 0.72f).coerceIn(200f, 520f)
+    val newImg =
+      CanvasImageItem(
+        imagePath = imagePath,
+        x = ((lastCanvasWidthPx - width) / 2f).coerceAtLeast(24f),
+        y = ((lastCanvasHeightPx - height) / 2f).coerceAtLeast(180f),
+        width = width,
+        height = height,
+        behindInk = false,
+        layerId = mediaLayer?.id ?: CanvasLayerMeta.DEFAULT_MEDIA_LAYER_ID,
+      )
+    val nextImages = state.canvasImages + newImg
+    pushSnapshot(images = nextImages)
+    _uiState.update {
+      it.copy(
+        selectedImageId = newImg.id,
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        isTextBoxMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun selectImage(id: String?) {
+    _uiState.update {
+      it.copy(
+        selectedImageId = id,
+        selectedTextBoxId = if (id != null) null else it.selectedTextBoxId,
+        editingTextBoxId = if (id != null) null else it.editingTextBoxId,
+      )
+    }
+  }
+
+  fun moveResizeImage(
+    id: String,
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+    commitHistory: Boolean,
+  ) {
+    val nextImages =
+      _uiState.value.canvasImages.map { img ->
+        if (img.id == id) img.copy(x = x, y = y, width = width, height = height) else img
+      }
+    if (commitHistory) {
+      pushSnapshot(images = nextImages)
+      persistCanvasMeta()
+    } else {
+      _uiState.update { it.copy(canvasImages = nextImages) }
+    }
+  }
+
+  fun toggleImageBehindInk(id: String) {
+    val nextImages =
+      _uiState.value.canvasImages.map { img ->
+        if (img.id == id) img.copy(behindInk = !img.behindInk) else img
+      }
+    pushSnapshot(images = nextImages)
+    persistCanvasMeta()
+  }
+
+  fun deleteCanvasImage(id: String) {
+    val nextImages = _uiState.value.canvasImages.filterNot { it.id == id }
+    pushSnapshot(images = nextImages)
+    _uiState.update {
+      it.copy(selectedImageId = if (it.selectedImageId == id) null else it.selectedImageId)
+    }
+    persistCanvasMeta()
+  }
+
+  // Layers System
+  fun openLayersPanel() {
+    _uiState.update { it.copy(isLayersPanelOpen = true) }
+  }
+
+  fun closeLayersPanel() {
+    _uiState.update { it.copy(isLayersPanelOpen = false) }
+  }
+
+  fun selectLayer(layerId: String) {
+    _uiState.update {
+      it.copy(
+        activeLayerId = layerId,
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun toggleLayerVisible(layerId: String) {
+    _uiState.update { state ->
+      state.copy(
+        layers = state.layers.map { if (it.id == layerId) it.copy(isVisible = !it.isVisible) else it }
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun toggleLayerLocked(layerId: String) {
+    _uiState.update { state ->
+      state.copy(
+        layers = state.layers.map { if (it.id == layerId) it.copy(isLocked = !it.isLocked) else it }
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun setLayerOpacity(layerId: String, opacity: Float) {
+    val clamped = opacity.coerceIn(0.1f, 1f)
+    _uiState.update { state ->
+      state.copy(
+        layers = state.layers.map { if (it.id == layerId) it.copy(opacity = clamped) else it }
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun moveLayerUp(layerId: String) {
+    _uiState.update { state ->
+      val list = state.layers.toMutableList()
+      val idx = list.indexOfFirst { it.id == layerId }
+      if (idx > 0) {
+        val tmp = list[idx - 1]
+        list[idx - 1] = list[idx]
+        list[idx] = tmp
+      }
+      state.copy(layers = list)
+    }
+    persistCanvasMeta()
+  }
+
+  fun moveLayerDown(layerId: String) {
+    _uiState.update { state ->
+      val list = state.layers.toMutableList()
+      val idx = list.indexOfFirst { it.id == layerId }
+      if (idx >= 0 && idx < list.lastIndex) {
+        val tmp = list[idx + 1]
+        list[idx + 1] = list[idx]
+        list[idx] = tmp
+      }
+      state.copy(layers = list)
+    }
+    persistCanvasMeta()
+  }
+
+  fun addCustomLayer(name: String) {
+    val newLayer =
+      CanvasLayerMeta(
+        id = "layer_${UUID.randomUUID().toString().take(8)}",
+        name = name.trim().ifEmpty { "Layer ${_uiState.value.layers.size + 1}" },
+        kind = CanvasLayerKind.INK,
+        isVisible = true,
+        isLocked = false,
+        opacity = 1f,
+        isCustom = true,
+      )
+    _uiState.update { state ->
+      val next = listOf(newLayer) + state.layers
+      state.copy(layers = next, activeLayerId = newLayer.id)
+    }
+    persistCanvasMeta()
+  }
+
+  fun deleteCustomLayer(layerId: String) {
+    val state = _uiState.value
+    val target = state.layers.firstOrNull { it.id == layerId && it.isCustom } ?: return
+    val nextLayers = state.layers.filterNot { it.id == target.id }
+    val nextActive =
+      if (state.activeLayerId == target.id) CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+      else state.activeLayerId
+    val remainingStrokes = state.strokes.filter { stroke -> strokeLayers[stroke] != target.id }
+    remainingStrokes.forEach { if (strokeLayers[it] == target.id) strokeLayers.remove(it) }
+    val remainingMap = IdentityHashMap(strokeLayers)
+    _uiState.update { it.copy(layers = nextLayers, activeLayerId = nextActive) }
+    pushSnapshot(strokes = remainingStrokes, strokeLayerIds = remainingMap)
+    persistCurrentStrokes()
+    persistCanvasMeta()
+  }
+
+  private fun resolveTargetInkLayerId(): String {
+    val state = _uiState.value
+    val active = state.layers.firstOrNull { it.id == state.activeLayerId }
+    if (active != null && active.kind == CanvasLayerKind.INK) return active.id
+    return state.layers.firstOrNull { it.kind == CanvasLayerKind.INK && !it.isLocked && it.isVisible }?.id
+      ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+  }
+
+  // ── 1. Shape Vector Tool ──
+  fun toggleShapeMode() {
+    _uiState.update { state ->
+      val next = !state.isShapeMode
+      state.copy(
+        isShapeMode = next,
+        isEraserMode = if (next) false else state.isEraserMode,
+        isTapeMode = if (next) false else state.isTapeMode,
+        isTextBoxMode = if (next) false else state.isTextBoxMode,
+        isLassoMode = if (next) false else state.isLassoMode,
+        isPointerMode = if (next) false else state.isPointerMode,
+        lassoSelection = LassoSelectionState(),
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+      )
+    }
+  }
+
+  fun selectShapeKind(kind: CanvasShapeKind) {
+    _uiState.update { it.copy(selectedShapeKind = kind) }
+  }
+
+  fun selectShapeColor(hex: String) {
+    _uiState.update { it.copy(shapeColorHex = hex) }
+  }
+
+  fun setShapeStrokeWidth(dp: Float) {
+    _uiState.update { it.copy(shapeStrokeWidthDp = dp.coerceIn(1.5f, 12f)) }
+  }
+
+  fun toggleShapeFilled() {
+    _uiState.update { it.copy(shapeFilled = !it.shapeFilled) }
+  }
+
+  fun commitShape(raw: CanvasShapeItem) {
+    val state = _uiState.value
+    val targetLayer = state.layers.firstOrNull { it.id == state.activeLayerId && it.kind != CanvasLayerKind.TAPE }
+      ?: state.layers.firstOrNull { it.kind == CanvasLayerKind.INK && !it.isLocked && it.isVisible }
+      ?: return
+    if (targetLayer.isLocked || !targetLayer.isVisible) return
+    val shape = raw.copy(layerId = targetLayer.id)
+    val nextShapes = state.shapes + shape
+    pushSnapshot(shapes = nextShapes)
+    _uiState.update {
+      it.copy(
+        selectedShapeId = shape.id,
+        selectedTextBoxId = null,
+        selectedImageId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun selectShape(id: String?) {
+    _uiState.update {
+      it.copy(
+        selectedShapeId = id,
+        selectedTextBoxId = if (id != null) null else it.selectedTextBoxId,
+        selectedImageId = if (id != null) null else it.selectedImageId,
+        selectedTableId = if (id != null) null else it.selectedTableId,
+        selectedVideoId = if (id != null) null else it.selectedVideoId,
+      )
+    }
+  }
+
+  fun moveResizeShape(id: String, x: Float, y: Float, w: Float, h: Float, commit: Boolean) {
+    val next = _uiState.value.shapes.map { if (it.id == id) it.copy(x = x, y = y, width = w, height = h) else it }
+    if (commit) {
+      pushSnapshot(shapes = next)
+      persistCanvasMeta()
+    } else {
+      _uiState.update { it.copy(shapes = next) }
+    }
+  }
+
+  fun updateShapeStyle(updated: CanvasShapeItem) {
+    val next = _uiState.value.shapes.map { if (it.id == updated.id) updated else it }
+    pushSnapshot(shapes = next)
+    persistCanvasMeta()
+  }
+
+  fun deleteShape(id: String) {
+    val next = _uiState.value.shapes.filterNot { it.id == id }
+    pushSnapshot(shapes = next)
+    _uiState.update { it.copy(selectedShapeId = if (it.selectedShapeId == id) null else it.selectedShapeId) }
+    persistCanvasMeta()
+  }
+
+  // ── 2. Virtual Ruler Tool (non-destructive) ──
+  fun toggleRuler() {
+    _uiState.update { state ->
+      val next = !state.isRulerActive
+      val cx = if (lastCanvasWidthPx > 0f) lastCanvasWidthPx / 2f else 520f
+      val cy = if (lastCanvasHeightPx > 0f) lastCanvasHeightPx * 0.48f else 820f
+      state.copy(
+        isRulerActive = next,
+        rulerState = if (next) state.rulerState.copy(centerX = cx, centerY = cy) else state.rulerState,
+        isEraserMode = if (next) false else state.isEraserMode,
+        isTapeMode = if (next) false else state.isTapeMode,
+        isTextBoxMode = if (next) false else state.isTextBoxMode,
+        isShapeMode = if (next) false else state.isShapeMode,
+        isLassoMode = if (next) false else state.isLassoMode,
+        isPointerMode = if (next) false else state.isPointerMode,
+      )
+    }
+  }
+
+  fun updateRulerState(ruler: RulerState) {
+    _uiState.update { it.copy(rulerState = ruler) }
+  }
+
+  fun closeRuler() {
+    _uiState.update { it.copy(isRulerActive = false) }
+  }
+
+  // ── 3. Lasso Selection Tool ──
+  fun toggleLassoMode() {
+    _uiState.update { state ->
+      val next = !state.isLassoMode
+      state.copy(
+        isLassoMode = next,
+        isEraserMode = if (next) false else state.isEraserMode,
+        isTapeMode = if (next) false else state.isTapeMode,
+        isTextBoxMode = if (next) false else state.isTextBoxMode,
+        isShapeMode = if (next) false else state.isShapeMode,
+        isPointerMode = if (next) false else state.isPointerMode,
+        isRulerActive = if (next) false else state.isRulerActive,
+        lassoSelection = LassoSelectionState(),
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+      )
+    }
+  }
+
+  fun clearLassoSelection() {
+    _uiState.update { it.copy(lassoSelection = LassoSelectionState()) }
+  }
+
+  fun performLassoSelection(polygon: List<Offset>) {
+    val state = _uiState.value
+    val unlockedVisibleLayers = state.layers.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
+    val strokeIdxs = mutableSetOf<Int>()
+    val shapeIds = mutableSetOf<String>()
+    val textIds = mutableSetOf<String>()
+    val imgIds = mutableSetOf<String>()
+    val tblIds = mutableSetOf<String>()
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+
+    fun expandBounds(r: Rect) {
+      if (r.left < minX) minX = r.left
+      if (r.top < minY) minY = r.top
+      if (r.right > maxX) maxX = r.right
+      if (r.bottom > maxY) maxY = r.bottom
+    }
+
+    state.strokes.forEachIndexed { idx, stroke ->
+      val lid = strokeLayers[stroke] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+      if (lid !in unlockedVisibleLayers) return@forEachIndexed
+      val b = strokeBounds(stroke) ?: return@forEachIndexed
+      if (pointInPolygon(b.center, polygon)) {
+        strokeIdxs.add(idx)
+        expandBounds(b)
+      }
+    }
+    state.shapes.forEach { shape ->
+      if (shape.layerId !in unlockedVisibleLayers) return@forEach
+      val r = Rect(shape.x, shape.y, shape.x + shape.width, shape.y + shape.height)
+      if (pointInPolygon(r.center, polygon)) {
+        shapeIds.add(shape.id)
+        expandBounds(r)
+      }
+    }
+    state.textBoxes.forEach { tb ->
+      if (tb.layerId !in unlockedVisibleLayers) return@forEach
+      val r = Rect(tb.x, tb.y, tb.x + tb.width, tb.y + tb.height)
+      if (pointInPolygon(r.center, polygon)) {
+        textIds.add(tb.id)
+        expandBounds(r)
+      }
+    }
+    state.canvasImages.forEach { img ->
+      if (img.layerId !in unlockedVisibleLayers) return@forEach
+      val r = Rect(img.x, img.y, img.x + img.width, img.y + img.height)
+      if (pointInPolygon(r.center, polygon)) {
+        imgIds.add(img.id)
+        expandBounds(r)
+      }
+    }
+    state.tables.forEach { tbl ->
+      if (tbl.layerId !in unlockedVisibleLayers) return@forEach
+      val r = Rect(tbl.x, tbl.y, tbl.x + tbl.width, tbl.y + tbl.height)
+      if (pointInPolygon(r.center, polygon)) {
+        tblIds.add(tbl.id)
+        expandBounds(r)
+      }
+    }
+
+    val bounds = if (minX.isFinite() && minY.isFinite()) Rect(minX, minY, maxX, maxY) else null
+    _uiState.update {
+      it.copy(lassoSelection = LassoSelectionState(strokeIdxs, shapeIds, textIds, imgIds, tblIds, bounds))
+    }
+  }
+
+  fun moveLassoSelection(dx: Float, dy: Float, commit: Boolean) {
+    val state = _uiState.value
+    val sel = state.lassoSelection
+    if (sel.isEmpty) return
+    if (commit) {
+      pushSnapshot(
+        strokes = state.strokes,
+        strokeLayerIds = IdentityHashMap(strokeLayers),
+        textBoxes = state.textBoxes,
+        images = state.canvasImages,
+        shapes = state.shapes,
+        tables = state.tables,
+      )
+      persistCurrentStrokes()
+      persistCanvasMeta()
+      return
+    }
+    val nextStrokes = state.strokes.mapIndexed { idx, s ->
+      if (idx !in sel.strokeIndices) s
+      else {
+        val transformed = transformInkStroke(s, dx, dy) ?: s
+        strokeTools[transformed] = strokeTools[s] ?: InkStorageSerializer.inferTool(s)
+        strokeLayers[transformed] = strokeLayers[s] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+        transformed
+      }
+    }
+    val nextShapes = state.shapes.map { if (it.id in sel.shapeIds) it.copy(x = it.x + dx, y = it.y + dy) else it }
+    val nextBoxes = state.textBoxes.map { if (it.id in sel.textBoxIds) it.copy(x = it.x + dx, y = it.y + dy) else it }
+    val nextImgs = state.canvasImages.map { if (it.id in sel.imageIds) it.copy(x = it.x + dx, y = it.y + dy) else it }
+    val nextTables = state.tables.map { if (it.id in sel.tableIds) it.copy(x = it.x + dx, y = it.y + dy) else it }
+    val nextBounds = sel.bounds?.translate(Offset(dx, dy))
+    _uiState.update {
+      it.copy(
+        strokes = nextStrokes,
+        strokeLayerIds = IdentityHashMap(strokeLayers),
+        shapes = nextShapes,
+        textBoxes = nextBoxes,
+        canvasImages = nextImgs,
+        tables = nextTables,
+        lassoSelection = sel.copy(bounds = nextBounds),
+      )
+    }
+  }
+
+  fun resizeLassoSelection(scale: Float, commit: Boolean) {
+    val state = _uiState.value
+    val sel = state.lassoSelection
+    val b = sel.bounds ?: return
+    if (commit) {
+      pushSnapshot(
+        strokes = state.strokes,
+        strokeLayerIds = IdentityHashMap(strokeLayers),
+        textBoxes = state.textBoxes,
+        images = state.canvasImages,
+        shapes = state.shapes,
+        tables = state.tables,
+      )
+      persistCurrentStrokes()
+      persistCanvasMeta()
+      return
+    }
+    val px = b.left
+    val py = b.top
+    val nextStrokes = state.strokes.mapIndexed { idx, s ->
+      if (idx !in sel.strokeIndices) s
+      else {
+        val transformed = transformInkStroke(s, 0f, 0f, pivotX = px, pivotY = py, scale = scale) ?: s
+        strokeTools[transformed] = strokeTools[s] ?: InkStorageSerializer.inferTool(s)
+        strokeLayers[transformed] = strokeLayers[s] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+        transformed
+      }
+    }
+    val nextShapes = state.shapes.map {
+      if (it.id !in sel.shapeIds) it
+      else it.copy(
+        x = px + (it.x - px) * scale,
+        y = py + (it.y - py) * scale,
+        width = (it.width * scale).coerceAtLeast(32f),
+        height = (it.height * scale).coerceAtLeast(32f),
+      )
+    }
+    val nextBoxes = state.textBoxes.map {
+      if (it.id !in sel.textBoxIds) it
+      else it.copy(
+        x = px + (it.x - px) * scale,
+        y = py + (it.y - py) * scale,
+        width = (it.width * scale).coerceAtLeast(160f),
+        height = (it.height * scale).coerceAtLeast(80f),
+      )
+    }
+    val nextImgs = state.canvasImages.map {
+      if (it.id !in sel.imageIds) it
+      else it.copy(
+        x = px + (it.x - px) * scale,
+        y = py + (it.y - py) * scale,
+        width = (it.width * scale).coerceAtLeast(120f),
+        height = (it.height * scale).coerceAtLeast(120f),
+      )
+    }
+    val nextTables = state.tables.map {
+      if (it.id !in sel.tableIds) it
+      else it.copy(
+        x = px + (it.x - px) * scale,
+        y = py + (it.y - py) * scale,
+        width = (it.width * scale).coerceAtLeast(240f),
+        height = (it.height * scale).coerceAtLeast(130f),
+      )
+    }
+    val nextBounds = Rect(px, py, px + b.width * scale, py + b.height * scale)
+    _uiState.update {
+      it.copy(
+        strokes = nextStrokes,
+        strokeLayerIds = IdentityHashMap(strokeLayers),
+        shapes = nextShapes,
+        textBoxes = nextBoxes,
+        canvasImages = nextImgs,
+        tables = nextTables,
+        lassoSelection = sel.copy(bounds = nextBounds),
+      )
+    }
+  }
+
+  fun duplicateLassoSelection() {
+    val state = _uiState.value
+    val sel = state.lassoSelection
+    if (sel.isEmpty) return
+    val offset = 40f
+    val dupStrokes = mutableListOf<Stroke>()
+    val newStrokeIdxs = mutableSetOf<Int>()
+    state.strokes.forEachIndexed { idx, s ->
+      if (idx in sel.strokeIndices) {
+        val copy = transformInkStroke(s, offset, offset) ?: return@forEachIndexed
+        strokeTools[copy] = strokeTools[s] ?: InkStorageSerializer.inferTool(s)
+        strokeLayers[copy] = strokeLayers[s] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+        newStrokeIdxs.add(state.strokes.size + dupStrokes.size)
+        dupStrokes.add(copy)
+      }
+    }
+    val dupShapes = state.shapes.filter { it.id in sel.shapeIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + offset, y = it.y + offset) }
+    val dupBoxes = state.textBoxes.filter { it.id in sel.textBoxIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + offset, y = it.y + offset) }
+    val dupImgs = state.canvasImages.filter { it.id in sel.imageIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + offset, y = it.y + offset) }
+    val dupTables = state.tables.filter { it.id in sel.tableIds }.map { it.copy(id = UUID.randomUUID().toString(), x = it.x + offset, y = it.y + offset) }
+
+    pushSnapshot(
+      strokes = state.strokes + dupStrokes,
+      strokeLayerIds = IdentityHashMap(strokeLayers),
+      textBoxes = state.textBoxes + dupBoxes,
+      images = state.canvasImages + dupImgs,
+      shapes = state.shapes + dupShapes,
+      tables = state.tables + dupTables,
+    )
+    _uiState.update {
+      it.copy(
+        lassoSelection = LassoSelectionState(
+          strokeIndices = newStrokeIdxs,
+          shapeIds = dupShapes.map { s -> s.id }.toSet(),
+          textBoxIds = dupBoxes.map { b -> b.id }.toSet(),
+          imageIds = dupImgs.map { i -> i.id }.toSet(),
+          tableIds = dupTables.map { t -> t.id }.toSet(),
+          bounds = sel.bounds?.translate(Offset(offset, offset)),
+        ),
+      )
+    }
+    persistCurrentStrokes()
+    persistCanvasMeta()
+  }
+
+  fun recolorLassoSelection(hexColor: String) {
+    val state = _uiState.value
+    val sel = state.lassoSelection
+    if (sel.isEmpty) return
+    val nextStrokes = state.strokes.mapIndexed { idx, s ->
+      if (idx !in sel.strokeIndices) s
+      else {
+        val recolored = recolorInkStroke(s, hexColor)
+        strokeTools[recolored] = strokeTools[s] ?: InkStorageSerializer.inferTool(s)
+        strokeLayers[recolored] = strokeLayers[s] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+        recolored
+      }
+    }
+    val nextShapes = state.shapes.map { if (it.id in sel.shapeIds) it.copy(strokeColorHex = hexColor, fillColorHex = hexColor) else it }
+    val nextBoxes = state.textBoxes.map { if (it.id in sel.textBoxIds) it.copy(colorHex = hexColor) else it }
+    val nextTables = state.tables.map { if (it.id in sel.tableIds) it.copy(borderColorHex = hexColor) else it }
+
+    pushSnapshot(
+      strokes = nextStrokes,
+      strokeLayerIds = IdentityHashMap(strokeLayers),
+      textBoxes = nextBoxes,
+      shapes = nextShapes,
+      tables = nextTables,
+    )
+    persistCurrentStrokes()
+    persistCanvasMeta()
+  }
+
+  fun deleteLassoSelection() {
+    val state = _uiState.value
+    val sel = state.lassoSelection
+    if (sel.isEmpty) return
+    val nextStrokes = state.strokes.filterIndexed { idx, _ -> idx !in sel.strokeIndices }
+    val nextShapes = state.shapes.filterNot { it.id in sel.shapeIds }
+    val nextBoxes = state.textBoxes.filterNot { it.id in sel.textBoxIds }
+    val nextImgs = state.canvasImages.filterNot { it.id in sel.imageIds }
+    val nextTables = state.tables.filterNot { it.id in sel.tableIds }
+    pushSnapshot(
+      strokes = nextStrokes,
+      strokeLayerIds = IdentityHashMap(strokeLayers),
+      textBoxes = nextBoxes,
+      images = nextImgs,
+      shapes = nextShapes,
+      tables = nextTables,
+    )
+    _uiState.update { it.copy(lassoSelection = LassoSelectionState()) }
+    persistCurrentStrokes()
+    persistCanvasMeta()
+  }
+
+  // ── 4. Editable Table Tool ──
+  fun openTablePicker() {
+    _uiState.update { it.copy(isTablePickerOpen = true) }
+  }
+
+  fun closeTablePicker() {
+    _uiState.update { it.copy(isTablePickerOpen = false) }
+  }
+
+  fun insertTable(rows: Int, cols: Int, hasHeaderRow: Boolean) {
+    val state = _uiState.value
+    val mediaLayer = state.layers.firstOrNull { it.kind == CanvasLayerKind.MEDIA }
+    val r = rows.coerceIn(2, 8)
+    val c = cols.coerceIn(2, 6)
+    val w = (lastCanvasWidthPx * 0.82f).coerceIn(360f, 820f)
+    val h = (r * 74f).coerceIn(180f, 560f)
+    val tbl = CanvasTableItem(
+      x = ((lastCanvasWidthPx - w) / 2f).coerceAtLeast(24f),
+      y = ((lastCanvasHeightPx - h) / 2f).coerceAtLeast(200f),
+      width = w,
+      height = h,
+      rows = r,
+      cols = c,
+      cells = List(r) { List(c) { "" } },
+      hasHeaderRow = hasHeaderRow,
+      layerId = mediaLayer?.id ?: CanvasLayerMeta.DEFAULT_MEDIA_LAYER_ID,
+    )
+    pushSnapshot(tables = state.tables + tbl)
+    _uiState.update {
+      it.copy(
+        isTablePickerOpen = false,
+        selectedTableId = tbl.id,
+        selectedTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedVideoId = null,
+        isShapeMode = false,
+        isLassoMode = false,
+        isTextBoxMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun selectTable(id: String?) {
+    _uiState.update {
+      it.copy(
+        selectedTableId = id,
+        selectedTextBoxId = if (id != null) null else it.selectedTextBoxId,
+        selectedImageId = if (id != null) null else it.selectedImageId,
+        selectedShapeId = if (id != null) null else it.selectedShapeId,
+        selectedVideoId = if (id != null) null else it.selectedVideoId,
+      )
+    }
+  }
+
+  fun moveResizeTable(id: String, x: Float, y: Float, w: Float, h: Float, commit: Boolean) {
+    val next = _uiState.value.tables.map { if (it.id == id) it.copy(x = x, y = y, width = w, height = h) else it }
+    if (commit) {
+      pushSnapshot(tables = next)
+      persistCanvasMeta()
+    } else {
+      _uiState.update { it.copy(tables = next) }
+    }
+  }
+
+  fun updateTable(updated: CanvasTableItem, commitHistory: Boolean) {
+    val next = _uiState.value.tables.map { if (it.id == updated.id) updated else it }
+    if (commitHistory) {
+      pushSnapshot(tables = next)
+      persistCanvasMeta()
+    } else {
+      _uiState.update { it.copy(tables = next) }
+      persistCanvasMeta()
+    }
+  }
+
+  fun deleteTable(id: String) {
+    val next = _uiState.value.tables.filterNot { it.id == id }
+    pushSnapshot(tables = next)
+    _uiState.update { it.copy(selectedTableId = if (it.selectedTableId == id) null else it.selectedTableId) }
+    persistCanvasMeta()
+  }
+
+  // ── 5. Video Attachment Tool ──
+  fun addCanvasVideo(pathOrUri: String, isContentUri: Boolean, displayName: String, durationMs: Long) {
+    val state = _uiState.value
+    val mediaLayer = state.layers.firstOrNull { it.kind == CanvasLayerKind.MEDIA }
+    val w = (lastCanvasWidthPx * 0.62f).coerceIn(300f, 640f)
+    val h = (w * 0.62f).coerceIn(190f, 400f)
+    val vid = CanvasVideoItem(
+      videoPathOrUri = pathOrUri,
+      isContentUri = isContentUri,
+      displayName = displayName,
+      durationMs = durationMs,
+      x = ((lastCanvasWidthPx - w) / 2f).coerceAtLeast(24f),
+      y = ((lastCanvasHeightPx - h) / 2f).coerceAtLeast(200f),
+      width = w,
+      height = h,
+      layerId = mediaLayer?.id ?: CanvasLayerMeta.DEFAULT_MEDIA_LAYER_ID,
+    )
+    pushSnapshot(videos = state.videos + vid)
+    _uiState.update {
+      it.copy(
+        selectedVideoId = vid.id,
+        selectedTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        isShapeMode = false,
+        isLassoMode = false,
+        isTextBoxMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  fun selectVideo(id: String?) {
+    _uiState.update {
+      it.copy(
+        selectedVideoId = id,
+        selectedTextBoxId = if (id != null) null else it.selectedTextBoxId,
+        selectedImageId = if (id != null) null else it.selectedImageId,
+        selectedShapeId = if (id != null) null else it.selectedShapeId,
+        selectedTableId = if (id != null) null else it.selectedTableId,
+      )
+    }
+  }
+
+  fun playVideo(video: CanvasVideoItem) {
+    _uiState.update { it.copy(activeVideoToPlay = video) }
+  }
+
+  fun dismissVideoPlayer() {
+    _uiState.update { it.copy(activeVideoToPlay = null) }
+  }
+
+  fun moveResizeVideo(id: String, x: Float, y: Float, w: Float, h: Float, commit: Boolean) {
+    val next = _uiState.value.videos.map { if (it.id == id) it.copy(x = x, y = y, width = w, height = h) else it }
+    if (commit) {
+      pushSnapshot(videos = next)
+      persistCanvasMeta()
+    } else {
+      _uiState.update { it.copy(videos = next) }
+    }
+  }
+
+  fun deleteVideo(id: String) {
+    val target = _uiState.value.videos.firstOrNull { it.id == id }
+    val next = _uiState.value.videos.filterNot { it.id == id }
+    pushSnapshot(videos = next)
+    _uiState.update { it.copy(selectedVideoId = if (it.selectedVideoId == id) null else it.selectedVideoId) }
+    persistCanvasMeta()
+    if (target != null) {
+      NoteVideoHelper.deleteVideoIfInternal(target.videoPathOrUri, target.isContentUri)
+    }
+  }
+
+  // ── 6. Ephemeral Laser Pointer Tool (never saved / never undone!) ──
+  fun togglePointerMode() {
+    _uiState.update { state ->
+      val next = !state.isPointerMode
+      state.copy(
+        isPointerMode = next,
+        isEraserMode = if (next) false else state.isEraserMode,
+        isTapeMode = if (next) false else state.isTapeMode,
+        isTextBoxMode = if (next) false else state.isTextBoxMode,
+        isShapeMode = if (next) false else state.isShapeMode,
+        isLassoMode = if (next) false else state.isLassoMode,
+        lassoSelection = LassoSelectionState(),
+      )
+    }
+  }
+
+  fun selectLaserColor(hex: String) {
+    _uiState.update { it.copy(laserColorHex = hex) }
   }
 
   // Group 4: Multi-page & PDF navigation/import/export
@@ -637,9 +1718,16 @@ class DrawingViewModel(
   fun onStrokesFinished(finishedStrokes: List<Stroke>) {
     if (finishedStrokes.isEmpty()) return
     val activeTool = _uiState.value.selectedTool
-    finishedStrokes.forEach { stroke -> strokeTools[stroke] = activeTool }
-    val current = history.getOrElse(historyIndex) { emptyList() }
-    pushHistory(current + finishedStrokes)
+    val targetLayerId = resolveTargetInkLayerId()
+    finishedStrokes.forEach { stroke ->
+      strokeTools[stroke] = activeTool
+      strokeLayers[stroke] = targetLayerId
+    }
+    val currentSnap = history.getOrNull(historyIndex)
+    val baseStrokes = currentSnap?.strokes ?: _uiState.value.strokes
+    val nextStrokes = baseStrokes + finishedStrokes
+    val nextLayerMap = IdentityHashMap(strokeLayers)
+    pushSnapshot(strokes = nextStrokes, strokeLayerIds = nextLayerMap)
     persistCurrentStrokes()
   }
 
@@ -647,34 +1735,69 @@ class DrawingViewModel(
     if (historyIndex <= 0) return
     historyIndex--
     val restored = history[historyIndex]
-    _uiState.update { state ->
-      state.copy(
-        strokes = restored,
-        canUndo = historyIndex > 0,
-        canRedo = historyIndex < history.size - 1,
-      )
-    }
-    persistCurrentStrokes()
+    applyHistorySnapshot(restored)
   }
 
   fun redo() {
     if (historyIndex >= history.size - 1) return
     historyIndex++
     val restored = history[historyIndex]
+    applyHistorySnapshot(restored)
+  }
+
+  private fun applyHistorySnapshot(snapshot: CanvasHistorySnapshot) {
+    strokeLayers.clear()
+    strokeLayers.putAll(snapshot.strokeLayerIds)
+    val layerCopy = IdentityHashMap(strokeLayers)
+    val pageIdx = _uiState.value.currentPageIndex
     _uiState.update { state ->
       state.copy(
-        strokes = restored,
+        strokes = snapshot.strokes,
+        strokeLayerIds = layerCopy,
+        textBoxes = snapshot.textBoxes,
+        canvasImages = snapshot.images,
+        shapes = snapshot.shapes,
+        tables = snapshot.tables,
+        videos = snapshot.videos,
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+        lassoSelection = LassoSelectionState(),
         canUndo = historyIndex > 0,
         canRedo = historyIndex < history.size - 1,
       )
     }
     persistCurrentStrokes()
+    persistCanvasMeta()
+    viewModelScope.launch {
+      noteRepository.replacePageTapes(noteId, pageIdx, snapshot.tapes)
+    }
   }
 
   fun clearPage() {
-    if (_uiState.value.strokes.isEmpty()) return
-    pushHistory(emptyList())
+    val state = _uiState.value
+    if (
+      state.strokes.isEmpty() &&
+        state.textBoxes.isEmpty() &&
+        state.canvasImages.isEmpty() &&
+        state.shapes.isEmpty() &&
+        state.tables.isEmpty() &&
+        state.videos.isEmpty()
+    ) return
+    pushSnapshot(
+      strokes = emptyList(),
+      strokeLayerIds = emptyMap(),
+      textBoxes = emptyList(),
+      images = emptyList(),
+      shapes = emptyList(),
+      tables = emptyList(),
+      videos = emptyList(),
+    )
     persistCurrentStrokes()
+    persistCanvasMeta()
   }
 
   fun changePaperTemplate(template: PaperTemplate) {
@@ -705,8 +1828,15 @@ class DrawingViewModel(
   }
 
   private fun eraseSegment(prev: MutableVec, current: MutableVec) {
-    val currentStrokes = history.getOrElse(historyIndex) { emptyList() }
+    val currentSnap = history.getOrNull(historyIndex)
+    val currentStrokes = currentSnap?.strokes ?: _uiState.value.strokes
     if (currentStrokes.isEmpty()) return
+
+    val protectedLayerIds =
+      _uiState.value.layers
+        .filter { it.isLocked || !it.isVisible }
+        .map { it.id }
+        .toSet()
 
     val segment = MutableSegment(prev, current)
     val parallelogram =
@@ -714,26 +1844,49 @@ class DrawingViewModel(
 
     val remaining =
       currentStrokes.filterNot { stroke ->
+        val lid = strokeLayers[stroke] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+        if (lid in protectedLayerIds) return@filterNot false
         stroke.shape.intersects(parallelogram, AffineTransform.IDENTITY)
       }
 
     if (remaining.size != currentStrokes.size) {
+      val layerCopy = IdentityHashMap(strokeLayers)
       if (!erasedDuringGesture) {
-        // Push one clean undo snapshot per erase gesture instead of dozens
-        pushHistory(remaining)
+        pushSnapshot(strokes = remaining, strokeLayerIds = layerCopy)
         erasedDuringGesture = true
       } else {
-        history[historyIndex] = remaining
-        _uiState.update { it.copy(strokes = remaining) }
+        val base = history[historyIndex]
+        history[historyIndex] = base.copy(strokes = remaining, strokeLayerIds = layerCopy)
+        _uiState.update { it.copy(strokes = remaining, strokeLayerIds = layerCopy) }
       }
     }
   }
 
-  private fun pushHistory(newStrokes: List<Stroke>) {
+  private fun pushSnapshot(
+    strokes: List<Stroke> = history.getOrNull(historyIndex)?.strokes ?: _uiState.value.strokes,
+    strokeLayerIds: Map<Stroke, String> = history.getOrNull(historyIndex)?.strokeLayerIds ?: IdentityHashMap(strokeLayers),
+    textBoxes: List<CanvasTextBoxItem> = _uiState.value.textBoxes,
+    images: List<CanvasImageItem> = _uiState.value.canvasImages,
+    shapes: List<CanvasShapeItem> = _uiState.value.shapes,
+    tables: List<CanvasTableItem> = _uiState.value.tables,
+    videos: List<CanvasVideoItem> = _uiState.value.videos,
+    tapes: List<NoteTapeEntity> = currentHistoryTapes(),
+  ) {
+    val snapshot =
+      CanvasHistorySnapshot(
+        strokes = strokes,
+        strokeLayerIds = IdentityHashMap(strokeLayerIds),
+        textBoxes = textBoxes,
+        images = images,
+        shapes = shapes,
+        tables = tables,
+        videos = videos,
+        tapes = tapes,
+      )
     if (historyIndex < history.size - 1) {
       history.subList(historyIndex + 1, history.size).clear()
     }
-    history.add(newStrokes)
+    history.add(snapshot)
     historyIndex++
     while (history.size > maxHistorySize) {
       history.removeAt(0)
@@ -741,17 +1894,48 @@ class DrawingViewModel(
     }
     _uiState.update { state ->
       state.copy(
-        strokes = newStrokes,
+        strokes = snapshot.strokes,
+        strokeLayerIds = snapshot.strokeLayerIds,
+        textBoxes = snapshot.textBoxes,
+        canvasImages = snapshot.images,
+        shapes = snapshot.shapes,
+        tables = snapshot.tables,
+        videos = snapshot.videos,
         canUndo = historyIndex > 0,
         canRedo = historyIndex < history.size - 1,
       )
     }
   }
 
+  private fun buildCanvasMetaJson(): String {
+    val state = _uiState.value
+    return CanvasMetaJsonHelper.encode(
+      CanvasPageMeta(
+        layers = state.layers,
+        activeLayerId = state.activeLayerId,
+        textBoxes = state.textBoxes,
+        images = state.canvasImages,
+        shapes = state.shapes,
+        tables = state.tables,
+        videos = state.videos,
+      )
+    )
+  }
+
+  private fun persistCanvasMeta() {
+    val pageIdx = _uiState.value.currentPageIndex
+    val json = buildCanvasMetaJson()
+    viewModelScope.launch {
+      noteRepository.savePageCanvasMeta(noteId = noteId, pageIndex = pageIdx, canvasMetaJson = json)
+    }
+  }
+
   private fun persistCurrentStrokes() {
-    val strokesSnapshot = history.getOrElse(historyIndex) { emptyList() }
+    val strokesSnapshot = history.getOrNull(historyIndex)?.strokes ?: _uiState.value.strokes
     val pageIdx = _uiState.value.currentPageIndex
     val toolSnapshot = IdentityHashMap(strokeTools)
+    val layerSnapshot = IdentityHashMap(strokeLayers)
+    val metaJson = buildCanvasMetaJson()
     _uiState.update { it.copy(isSaving = true) }
     viewModelScope.launch {
       val syncStatus =
@@ -760,20 +1944,26 @@ class DrawingViewModel(
           strokes = strokesSnapshot,
           toolResolver = { stroke -> toolSnapshot[stroke] ?: InkStorageSerializer.inferTool(stroke) },
           pageIndex = pageIdx,
+          layerResolver = { stroke -> layerSnapshot[stroke] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID },
+          canvasMetaJson = metaJson,
         )
       _uiState.update { it.copy(isSaving = false, syncStatus = syncStatus) }
     }
   }
 
   private suspend fun persistCurrentStrokesSync() {
-    val strokesSnapshot = history.getOrElse(historyIndex) { emptyList() }
+    val strokesSnapshot = history.getOrNull(historyIndex)?.strokes ?: _uiState.value.strokes
     val pageIdx = _uiState.value.currentPageIndex
     val toolSnapshot = IdentityHashMap(strokeTools)
+    val layerSnapshot = IdentityHashMap(strokeLayers)
+    val metaJson = buildCanvasMetaJson()
     noteRepository.savePageStrokes(
       noteId = noteId,
       strokes = strokesSnapshot,
       toolResolver = { stroke -> toolSnapshot[stroke] ?: InkStorageSerializer.inferTool(stroke) },
       pageIndex = pageIdx,
+      layerResolver = { stroke -> layerSnapshot[stroke] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID },
+      canvasMetaJson = metaJson,
     )
   }
 
@@ -963,6 +2153,17 @@ class DrawingViewModel(
         isEditing = false,
         isEraserMode = false,
         isTapeMode = false,
+        isTextBoxMode = false,
+        isShapeMode = false,
+        isLassoMode = false,
+        isRulerActive = false,
+        lassoSelection = LassoSelectionState(),
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
       )
     }
     viewModelScope.launch {
@@ -982,7 +2183,17 @@ class DrawingViewModel(
 
   // Rich Text, Checklist, Images, Reminders & Locks
   fun setTextMode(enabled: Boolean) {
-    _uiState.update { it.copy(isTextMode = enabled, isEraserMode = false, isTapeMode = false) }
+    _uiState.update {
+      it.copy(
+        isTextMode = enabled,
+        isEraserMode = false,
+        isTapeMode = false,
+        isTextBoxMode = false,
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+      )
+    }
   }
 
   fun updateBodyText(newText: String) {

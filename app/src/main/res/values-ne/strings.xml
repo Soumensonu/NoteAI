@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI च्याट</string>
     <string name="nav_settings">सेटिङहरू</string>
     <string name="home_subtitle">डिजिटल नोटबुक</string>
-    <string name="home_search_hint">नोट, फोल्डर, AI खोज्नुहोस्…</string>
+    <string name="home_search_hint">नोट, खण्ड, AI खोज्नुहोस्…</string>
     <string name="filter_all">सबै</string>
     <string name="filter_notes">नोटहरू</string>
-    <string name="filter_categories">फोल्डरहरू</string>
+    <string name="filter_categories">खण्डहरू</string>
     <string name="filter_tags">ट्यागहरू</string>
     <string name="filter_pinned">पिन</string>
     <string name="ai_chat_title">मेरो नोटबुकलाई सोध्नुहोस्</string>
@@ -44,4 +44,10 @@
     <string name="editor_done">सम्पन्न</string>
     <string name="editor_empty_read_hint">यस नोटमा अझै पाठ छैन। लेख्न सम्पादन ट्याप गर्नुहोस्।</string>
     <string name="editor_read_only_ink_hint">हेर्ने मोड • जुम गर्न पिन्च गर्नुहोस्, कोर्न सम्पादन ट्याप गर्नुहोस्</string>
+    <string name="section_add_subsection">उप-खण्ड थप्नुहोस्</string>
+    <string name="vault_lock_and_hide">लक र लुकाउनुहोस्</string>
+    <string name="vault_unhide_restore">फेरि देखाउनुहोस्</string>
+    <string name="vault_open_action">भल्ट खोल्नुहोस्</string>
+    <string name="vault_moved_snackbar">गोप्य भल्टमा सारियो</string>
+    <string name="vault_restored_snackbar">गोप्य भल्टबाट फर्काइयो</string>
 </resources>

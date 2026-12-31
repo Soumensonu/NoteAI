@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI کَتھ</string>
     <string name="nav_settings">سیٹنگز</string>
     <string name="home_subtitle">ڈیجیٹل نوٹ بُک</string>
-    <string name="home_search_hint">نوٹس، فولڈرز، AI ژھانڈو…</string>
+    <string name="home_search_hint">نوٹس، سیکشنز، AI ژھانڈو…</string>
     <string name="filter_all">سٲری</string>
     <string name="filter_notes">نوٹس</string>
-    <string name="filter_categories">فولڈرز</string>
+    <string name="filter_categories">سیکشنز</string>
     <string name="filter_tags">ٹیگز</string>
     <string name="filter_pinned">پن</string>
     <string name="ai_chat_title">میٛٲنِس نوٹ بُکس پِرژھو</string>
@@ -45,4 +45,10 @@
     <string name="editor_done">مکمل</string>
     <string name="editor_empty_read_hint">یَتھ نوٹس منٛز چھُ نہٕ کانٛہہ تحریر۔ لیکھنہٕ خٲطرٕ ترمیم دَبٲوِو۔</string>
     <string name="editor_read_only_ink_hint">وُچھنُک موڈ • زوم خٲطرٕ پِنچ کٔرو، لیکھنہٕ خٲطرٕ ترمیم دَبٲوِو</string>
+    <string name="section_add_subsection">سب سیکشن شٲمل کریو</string>
+    <string name="vault_lock_and_hide">لاک تہٕ ژھپٲیو</string>
+    <string name="vault_unhide_restore">بییہِ ہٲیو</string>
+    <string name="vault_open_action">والٹ کھولیو</string>
+    <string name="vault_moved_snackbar">راز والٹ منٛز نیو</string>
+    <string name="vault_restored_snackbar">راز والٹ پٮ۪ٹھ واپس اِنِو</string>
 </resources>

@@ -8,14 +8,14 @@
     <string name="nav_settings">Settings</string>
 
     <string name="home_subtitle">Digital Notebook</string>
-    <string name="home_search_hint">Search notes, folders, AI…</string>
+    <string name="home_search_hint">Search notes, sections, AI…</string>
     <string name="home_new_note">New note</string>
     <string name="home_empty_title">Begin Your Next Big Idea</string>
-    <string name="home_empty_body">Sketch with low-latency ink, create nested folders, or brainstorm with Gemini AI. Everything starts here.</string>
+    <string name="home_empty_body">Sketch with low-latency ink, create nested sections, or brainstorm with Gemini AI. Everything starts here.</string>
     <string name="home_empty_cta">New Note</string>
     <string name="quick_ink_sketch">Ink Sketch</string>
     <string name="quick_ai_note">AI Note</string>
-    <string name="quick_new_category">New Folder</string>
+    <string name="quick_new_category">New Section</string>
     <string name="quick_text_note">Quick Note</string>
     <string name="fab_new_note">New Note</string>
     <string name="account_sync_title">Google Drive Account</string>
@@ -26,18 +26,18 @@
     <string name="account_switch">Switch Account</string>
     <string name="account_open_settings">Open Settings</string>
     <string name="home_pinned_section">Pinned</string>
-    <string name="home_categories_section">Folders &amp; Notebooks</string>
-    <string name="home_uncategorized_section">No Folder</string>
+    <string name="home_categories_section">Sections &amp; Notebooks</string>
+    <string name="home_uncategorized_section">No Section</string>
     <string name="home_recent_section">All Notes</string>
     <string name="home_delete_title">Delete note?</string>
     <string name="home_delete_body">\"%1$s\" and its vector ink pages will be removed from this device.</string>
     <string name="home_no_search_matches">No matching results</string>
-    <string name="home_no_search_body">Try another keyword across titles, folders, tags, or OCR text.</string>
+    <string name="home_no_search_body">Try another keyword across titles, sections, tags, or OCR text.</string>
 
     <!-- Filters -->
     <string name="filter_all">All</string>
     <string name="filter_notes">Notes</string>
-    <string name="filter_categories">Folders</string>
+    <string name="filter_categories">Sections</string>
     <string name="filter_tags">Tags</string>
     <string name="filter_pinned">Pinned</string>
 
@@ -190,13 +190,13 @@
     <string name="sticky_show_all">Show All</string>
     <string name="sticky_blank_placeholder">Empty sticky note — tap to edit</string>
     <string name="create_note_cover_color_label">Cover / Accent Color</string>
-    <string name="create_note_add_category">+ Add Folder</string>
-    <string name="create_note_new_category_hint">New folder name…</string>
-    <string name="create_note_category_label">Folder</string>
+    <string name="create_note_add_category">+ Add Section</string>
+    <string name="create_note_new_category_hint">New section name…</string>
+    <string name="create_note_category_label">Section</string>
     <string name="create_note_tags_label">Tags</string>
-    <string name="speed_dial_new_note_sub">Title, template, folder &amp; cover</string>
+    <string name="speed_dial_new_note_sub">Title, template, section &amp; cover</string>
     <string name="speed_dial_import_pdf_sub">Annotate PDFs with ink &amp; tape</string>
-    <string name="speed_dial_new_category_sub">Create folder or nested group</string>
+    <string name="speed_dial_new_category_sub">Create section or nested group</string>
     <string name="checklist_progress">%1$d/%2$d done</string>
     <string name="stroke_singular">%1$d stroke</string>
     <string name="stroke_plural">%1$d strokes</string>
@@ -261,4 +261,26 @@
     <string name="editor_done">Done</string>
     <string name="editor_empty_read_hint">This note has no text yet. Tap Edit to start writing.</string>
     <string name="editor_read_only_ink_hint">View Mode • Pinch to zoom, tap Edit to draw</string>
+
+    <!-- Secret Vault & Sections -->
+    <string name="section_add_subsection">Add Subsection</string>
+    <string name="vault_lock_and_hide">Lock &amp; Hide</string>
+    <string name="vault_lock_now">Lock Vault</string>
+    <string name="vault_setup_pin_title">Set a PIN for Secret Vault</string>
+    <string name="vault_setup_pin_body">Create a 4 or 6 digit PIN to lock and hide private sections, notes, and sticky notes.</string>
+    <string name="vault_create_pin_cta">Create PIN</string>
+    <string name="vault_locked_title">Secret Vault is Locked</string>
+    <string name="vault_locked_subtitle">Enter your %1$d-digit PIN to view %2$d hidden items</string>
+    <string name="vault_empty_title">Secret Vault is empty</string>
+    <string name="vault_empty_body">Use Lock &amp; Hide in any section, note, or sticky note menu to move it here.</string>
+    <string name="vault_auto_lock_hint">Auto-locks immediately when you leave NoteAI or tap Lock.</string>
+    <string name="vault_inside_locked_section">Hidden inside a locked section</string>
+    <string name="vault_unhide_restore">Unhide / Restore</string>
+    <string name="vault_unhide_parent_section">Unhide Parent Section</string>
+    <string name="vault_hub_subtitle_count">%1$d hidden items</string>
+    <string name="vault_hub_subtitle_empty">Lock &amp; hide private sections, notes &amp; stickies</string>
+    <string name="vault_open_button">Open Secret Vault</string>
+    <string name="vault_open_action">Open Vault</string>
+    <string name="vault_moved_snackbar">Moved to Secret Vault</string>
+    <string name="vault_restored_snackbar">Restored from Secret Vault</string>
 </resources>

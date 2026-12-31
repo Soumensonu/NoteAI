@@ -131,7 +131,7 @@ fun CreateNoteDialog(
   val flatCategories = remember(treeNodes) { CategoryHierarchyHelper.flattenWithDepth(treeNodes) }
   val selectedCategoryName =
     selectedCategoryId?.let { id -> categories.firstOrNull { it.id == id }?.name }
-      ?: "No Folder"
+      ?: "No Section"
   val existingRoomTagNames = remember(existingTags) { existingTags.map { it.name } }
 
   val dialogShape = RoundedCornerShape(26.dp)
@@ -320,7 +320,7 @@ fun CreateNoteDialog(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                   }
                   DropdownMenuItem(
-                    text = { Text("No Folder") },
+                    text = { Text("No Section") },
                     leadingIcon = {
                       Icon(Icons.Rounded.FolderOff, contentDescription = null, modifier = Modifier.size(18.dp))
                     },

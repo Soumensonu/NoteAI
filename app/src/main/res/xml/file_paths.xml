@@ -9,4 +9,10 @@
     <cache-path
         name="apk_updates"
         path="apk_updates/" />
+    <files-path
+        name="note_images"
+        path="note_images/" />
+    <files-path
+        name="note_videos"
+        path="note_videos/" />
 </paths>

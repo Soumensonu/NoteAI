@@ -5,13 +5,13 @@
     <string name="nav_ai_chat">AI ଚାଟ୍</string>
     <string name="nav_settings">ସେଟିଂସ୍</string>
     <string name="home_subtitle">ଡିଜିଟାଲ୍ ନୋଟବୁକ୍</string>
-    <string name="home_search_hint">ନୋଟ୍, ବର୍ଗ, AI ଖୋଜନ୍ତୁ…</string>
+    <string name="home_search_hint">ନୋଟ୍, ବିଭାଗ, AI ଖୋଜନ୍ତୁ…</string>
     <string name="home_pinned_section">ପିନ୍ ହୋଇଥିବା</string>
-    <string name="home_categories_section">ବର୍ଗ ଏବଂ ନୋଟବୁକ୍</string>
-    <string name="home_uncategorized_section">ଅବର୍ଗୀକୃତ</string>
+    <string name="home_categories_section">ବିଭାଗ ଏବଂ ନୋଟବୁକ୍</string>
+    <string name="home_uncategorized_section">ବିଭାଗ ବିହୀନ</string>
     <string name="filter_all">ସମସ୍ତ</string>
     <string name="filter_notes">ନୋଟ୍</string>
-    <string name="filter_categories">ବର୍ଗ</string>
+    <string name="filter_categories">ବିଭାଗ</string>
     <string name="filter_tags">ଟ୍ୟାଗ୍</string>
     <string name="filter_pinned">ପିନ୍</string>
     <string name="ai_chat_title">ମୋ ନୋଟବୁକ୍ କୁ ପଚାରନ୍ତୁ</string>
@@ -56,4 +56,10 @@
     <string name="mode_text_checklist">ଟେକ୍ସଟ୍ ଓ ତାଲିକା</string>
     <string name="sticky_board_title">ଷ୍ଟିକି ନୋଟ୍ସ</string>
     <string name="voice_note_action">ଭଏସ୍ ନୋଟ୍</string>
+    <string name="section_add_subsection">ଉପ-ବିଭାଗ ଯୋଡନ୍ତୁ</string>
+    <string name="vault_lock_and_hide">ଲକ୍ ଓ ଲୁଚାନ୍ତୁ</string>
+    <string name="vault_unhide_restore">ପୁନଃ ଦେଖାନ୍ତୁ</string>
+    <string name="vault_open_action">ଭଲ୍ଟ ଖୋଲନ୍ତୁ</string>
+    <string name="vault_moved_snackbar">ସିକ୍ରେଟ୍ ଭଲ୍ଟକୁ ନିଆଗଲା</string>
+    <string name="vault_restored_snackbar">ସିକ୍ରେଟ୍ ଭଲ୍ଟରୁ ଫେରାଗଲା</string>
 </resources>

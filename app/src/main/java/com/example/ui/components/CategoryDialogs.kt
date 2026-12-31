@@ -86,7 +86,7 @@ fun CategoryEditorDialog(
   }
   val selectedParentName =
     parentId?.let { id -> availableCategories.firstOrNull { it.id == id }?.name }
-      ?: "Root (Top-level Folder)"
+      ?: "Root (Top-level Section)"
 
   val isPresetColor = remember(colorHex) {
     AccentColorPalette.any { it.hex.equals(colorHex, ignoreCase = true) }
@@ -125,7 +125,7 @@ fun CategoryEditorDialog(
         OutlinedTextField(
           value = name,
           onValueChange = { name = it },
-          label = { Text("Folder name") },
+          label = { Text("Section name") },
           placeholder = { Text("e.g., Passwords, Study, Work") },
           singleLine = true,
           shape = RoundedCornerShape(14.dp),
@@ -135,7 +135,7 @@ fun CategoryEditorDialog(
         if (allowParentSelection) {
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-              text = "Parent folder",
+              text = "Parent section",
               style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -184,7 +184,7 @@ fun CategoryEditorDialog(
                 onDismissRequest = { showParentDropdown = false },
               ) {
                 DropdownMenuItem(
-                  text = { Text("Root (Top-level Folder)") },
+                  text = { Text("Root (Top-level Section)") },
                   leadingIcon = {
                     if (parentId == null) {
                       Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -437,7 +437,7 @@ fun CategoryEditorDialog(
       Button(
         onClick = {
           focusManager.clearFocus()
-          onConfirm(name.trim().ifEmpty { "New Folder" }, parentId, colorHex, iconKey)
+          onConfirm(name.trim().ifEmpty { "New Section" }, parentId, colorHex, iconKey)
         },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.testTag("confirm_category_button"),
@@ -512,7 +512,7 @@ fun MoveCategoryDialog(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Icon(Icons.Rounded.FolderOff, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text("Root (Top-level Folder)", style = MaterialTheme.typography.bodyMedium)
+            Text("Root (Top-level Section)", style = MaterialTheme.typography.bodyMedium)
           }
         }
         options.forEach { (candidate, depth) ->
@@ -570,17 +570,17 @@ fun DeleteCategoryDialog(
     if (impact.subcategoryCount > 0 || impact.affectedNoteCount > 0) {
       append("\n\n")
       if (impact.subcategoryCount > 0) {
-        append("• ${impact.subcategoryCount} nested subfolder")
+        append("• ${impact.subcategoryCount} nested subsection")
         append(if (impact.subcategoryCount == 1) "" else "s")
         append(" will be removed.\n")
       }
       if (impact.affectedNoteCount > 0) {
         append("• ${impact.affectedNoteCount} note")
         append(if (impact.affectedNoteCount == 1) "" else "s")
-        append(" will be safely kept under No Folder.")
+        append(" will be safely kept under No Section.")
       }
     } else {
-      append(" This empty folder will be removed.")
+      append(" This empty section will be removed.")
     }
   }
 
@@ -590,7 +590,7 @@ fun DeleteCategoryDialog(
     containerColor = if (visuals.isDark) Color(0xFF0E172B) else MaterialTheme.colorScheme.surface,
     titleContentColor = MaterialTheme.colorScheme.onSurface,
     textContentColor = MaterialTheme.colorScheme.onSurface,
-    title = { Text("Delete folder?", style = MaterialTheme.typography.headlineSmall) },
+    title = { Text("Delete section?", style = MaterialTheme.typography.headlineSmall) },
     text = { Text(impactSummary, style = MaterialTheme.typography.bodyMedium) },
     confirmButton = {
       TextButton(

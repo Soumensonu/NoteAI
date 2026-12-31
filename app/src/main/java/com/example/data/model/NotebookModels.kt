@@ -171,6 +171,7 @@ data class StickyNoteItem(
   val isTrashed: Boolean = false,
   val trashedAt: Long? = null,
   val isWidgetPinned: Boolean = false,
+  val isLocked: Boolean = false,
   val createdAt: Long,
   val updatedAt: Long,
 )

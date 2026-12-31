@@ -89,6 +89,7 @@ fun NotebooksScreen(
   onOpenNote: (String) -> Unit,
   onOpenNoteMetadata: (NoteItem) -> Unit,
   onTogglePin: (NoteItem) -> Unit,
+  onLockHideNote: (NoteItem) -> Unit = {},
   onRequestDeleteNote: (NoteItem) -> Unit,
   onOpenRecycleBin: () -> Unit = {},
   onRemoveCustomTag: (String) -> Unit = {},
@@ -99,6 +100,7 @@ fun NotebooksScreen(
   onToggleStickyWidgetPin: (StickyNoteItem) -> Unit = {},
   onMoveSticky: (Int, Int) -> Unit = { _, _ -> },
   onSetStickyReminder: (StickyNoteItem, Long?) -> Unit = { _, _ -> },
+  onLockHideSticky: (StickyNoteItem) -> Unit = {},
   onDeleteStickyToTrash: (StickyNoteItem) -> Unit = {},
   initialEditStickyId: String? = null,
   onInitialEditConsumed: () -> Unit = {},
@@ -212,6 +214,7 @@ fun NotebooksScreen(
           onToggleWidgetPin = onToggleStickyWidgetPin,
           onMoveSticky = onMoveSticky,
           onSetReminder = onSetStickyReminder,
+          onLockHideSticky = onLockHideSticky,
           onDeleteToTrash = onDeleteStickyToTrash,
           initialEditStickyId = initialEditStickyId,
           onInitialEditConsumed = onInitialEditConsumed,
@@ -309,6 +312,7 @@ fun NotebooksScreen(
               onOpen = { onOpenNote(note.id) },
               onOpenMetadata = { onOpenNoteMetadata(note) },
               onTogglePin = { onTogglePin(note) },
+              onLockHide = { onLockHideNote(note) },
               onDelete = { onRequestDeleteNote(note) },
             )
           }
@@ -325,6 +329,7 @@ fun NotebooksScreen(
               onOpen = { onOpenNote(note.id) },
               onOpenMetadata = { onOpenNoteMetadata(note) },
               onTogglePin = { onTogglePin(note) },
+              onLockHide = { onLockHideNote(note) },
               onDelete = { onRequestDeleteNote(note) },
             )
           }
@@ -389,6 +394,7 @@ private fun TexturedNotebookCoverCard(
   onOpen: () -> Unit,
   onOpenMetadata: () -> Unit,
   onTogglePin: () -> Unit,
+  onLockHide: () -> Unit,
   onDelete: () -> Unit,
 ) {
   var showMenu by remember { mutableStateOf(false) }
@@ -557,6 +563,15 @@ private fun TexturedNotebookCoverCard(
                       showMenu = false
                       onTogglePin()
                     },
+                  )
+                  DropdownMenuItem(
+                    text = { Text(stringResource(R.string.vault_lock_and_hide)) },
+                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                      showMenu = false
+                      onLockHide()
+                    },
+                    modifier = Modifier.testTag("lock_hide_note_${note.id}"),
                   )
                   HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                   DropdownMenuItem(

@@ -5,13 +5,13 @@
     <string name="nav_ai_chat">AI ਚੈਟ</string>
     <string name="nav_settings">ਸੈਟਿੰਗਾਂ</string>
     <string name="home_subtitle">ਡਿਜੀਟਲ ਨੋਟਬੁੱਕ</string>
-    <string name="home_search_hint">ਨੋਟ, ਸ਼੍ਰੇਣੀਆਂ, AI ਖੋਜੋ…</string>
+    <string name="home_search_hint">ਨੋਟ, ਭਾਗ, AI ਖੋਜੋ…</string>
     <string name="home_pinned_section">ਪਿੰਨ ਕੀਤੇ</string>
-    <string name="home_categories_section">ਸ਼੍ਰੇਣੀਆਂ ਅਤੇ ਨੋਟਬੁੱਕਾਂ</string>
-    <string name="home_uncategorized_section">ਬਿਨਾਂ ਸ਼੍ਰੇਣੀ</string>
+    <string name="home_categories_section">ਭਾਗ ਅਤੇ ਨੋਟਬੁੱਕਾਂ</string>
+    <string name="home_uncategorized_section">ਬਿਨਾਂ ਭਾਗ</string>
     <string name="filter_all">ਸਭ</string>
     <string name="filter_notes">ਨੋਟ</string>
-    <string name="filter_categories">ਸ਼੍ਰੇਣੀਆਂ</string>
+    <string name="filter_categories">ਭਾਗ</string>
     <string name="filter_tags">ਟੈਗ</string>
     <string name="filter_pinned">ਪਿੰਨ</string>
     <string name="ai_chat_title">ਮੇਰੀ ਨੋਟਬੁੱਕ ਨੂੰ ਪੁੱਛੋ</string>
@@ -56,4 +56,10 @@
     <string name="mode_text_checklist">ਟੈਕਸਟ ਅਤੇ ਸੂਚੀ</string>
     <string name="sticky_board_title">ਸਟਿੱਕੀ ਨੋਟਸ</string>
     <string name="voice_note_action">ਵੌਇਸ ਨੋਟ</string>
+    <string name="section_add_subsection">ਉਪ-ਭਾਗ ਜੋੜੋ</string>
+    <string name="vault_lock_and_hide">ਲਾਕ ਅਤੇ ਲੁਕਾਓ</string>
+    <string name="vault_unhide_restore">ਦੁਬਾਰਾ ਦਿਖਾਓ</string>
+    <string name="vault_open_action">ਵਾਲਟ ਖੋਲ੍ਹੋ</string>
+    <string name="vault_moved_snackbar">ਸੀਕ੍ਰੇਟ ਵਾਲਟ ਵਿੱਚ ਭੇਜਿਆ ਗਿਆ</string>
+    <string name="vault_restored_snackbar">ਸੀਕ੍ਰੇਟ ਵਾਲਟ ਤੋਂ ਵਾਪਸ ਲਿਆ ਗਿਆ</string>
 </resources>

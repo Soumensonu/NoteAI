@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI ᱜᱟᱞᱢᱟᱨᱟᱣ</string>
     <string name="nav_settings">ᱥᱮᱴᱤᱝᱥ</string>
     <string name="home_subtitle">ᱰᱤᱡᱤᱴᱟᱞ ᱱᱳᱴᱵᱩᱠ</string>
-    <string name="home_search_hint">ᱱᱳᱴᱥ, ᱯᱷᱳᱞᱰᱟᱨ, AI ᱥᱮᱸᱫᱽᱨᱟ…</string>
+    <string name="home_search_hint">ᱱᱳᱴᱥ, ᱥᱮᱠᱥᱚᱱ, AI ᱥᱮᱸᱫᱽᱨᱟ…</string>
     <string name="filter_all">ᱡᱚᱛᱚ</string>
     <string name="filter_notes">ᱱᱳᱴᱥ</string>
-    <string name="filter_categories">ᱯᱷᱳᱞᱰᱟᱨ</string>
+    <string name="filter_categories">ᱥᱮᱠᱥᱚᱱ</string>
     <string name="filter_tags">ᱴᱮᱜᱽ</string>
     <string name="filter_pinned">ᱯᱤᱱ</string>
     <string name="ai_chat_title">ᱤᱧᱟᱜ ᱱᱳᱴᱵᱩᱠ ᱠᱩᱞᱤᱢᱮ</string>
@@ -44,4 +44,10 @@
     <string name="editor_done">ᱦᱩᱭᱮᱱᱟ</string>
     <string name="editor_empty_read_hint">ᱱᱚᱣᱟ ᱱᱳᱴ ᱨᱮ ᱚᱞ ᱵᱟᱹᱱᱩᱜᱼᱟ। ᱚᱞ ᱞᱟᱹᱜᱤᱫ ᱥᱟᱯᱲᱟᱣ ᱚᱛᱟᱭᱢᱮ।</string>
     <string name="editor_read_only_ink_hint">ᱧᱮᱞ ᱢᱚᱰ • ᱡᱩᱢ ᱞᱟᱹᱜᱤᱫ ᱯᱤᱸᱪ, ᱚᱞ ᱞᱟᱹᱜᱤᱫ ᱥᱟᱯᱲᱟᱣ ᱚᱛᱟᱭᱢᱮ</string>
+    <string name="section_add_subsection">ᱥᱚᱵᱽ-ᱥᱮᱠᱥᱚᱱ ᱥᱮᱞᱮᱫᱽ</string>
+    <string name="vault_lock_and_hide">ᱞᱚᱠ ᱟᱨ ᱩᱠᱩ</string>
+    <string name="vault_unhide_restore">ᱟᱨᱦᱚᱸ ᱩᱫᱩᱜ</string>
+    <string name="vault_open_action">ᱵᱷᱚᱞᱴ ᱡᱷᱤᱡᱽ</string>
+    <string name="vault_moved_snackbar">ᱩᱠᱩ ᱵᱷᱚᱞᱴ ᱨᱮ ᱤᱫᱤ ᱮᱱᱟ</string>
+    <string name="vault_restored_snackbar">ᱩᱠᱩ ᱵᱷᱚᱞᱴ ᱠᱷᱚᱱ ᱨᱩᱣᱟᱹᱲ ᱮᱱᱟ</string>
 </resources>

@@ -24,23 +24,45 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.ChangeHistory
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.FormatColorFill
+import androidx.compose.material.icons.outlined.Gesture
+import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.HorizontalRule
+import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.NorthEast
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.Title
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.HorizontalRule
+import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +93,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.InkStorageSerializer
+import com.example.data.model.CanvasShapeKind
 import com.example.data.model.InkTool
 import com.example.ui.theme.InkPresetColors
 import kotlin.math.roundToInt
@@ -82,7 +105,8 @@ private enum class ToolbarPanel {
 
 /**
  * Floating editorial drawing toolbar with 5 stock brushes, eraser toggle,
- * expandable color palette (presets + saved custom favorites), and live-preview size slider.
+ * expandable color palette (presets + saved custom favorites), live-preview size slider,
+ * and pro canvas tools (Text, Image, Shape, Ruler, Lasso, Table, Video, Pointer, Layers).
  */
 @Composable
 fun FloatingToolbar(
@@ -91,6 +115,17 @@ fun FloatingToolbar(
   brushSize: Float,
   isEraserMode: Boolean,
   isTapeMode: Boolean = false,
+  isTextBoxMode: Boolean = false,
+  isShapeMode: Boolean = false,
+  selectedShapeKind: CanvasShapeKind = CanvasShapeKind.RECTANGLE,
+  shapeColorHex: String = "#0EA5E9",
+  shapeStrokeWidthDp: Float = 3f,
+  shapeFilled: Boolean = false,
+  isRulerActive: Boolean = false,
+  isLassoMode: Boolean = false,
+  isPointerMode: Boolean = false,
+  laserColorHex: String = "#FF2D55",
+  layerCount: Int = 3,
   selectedTapeColorHex: String = TapeColorPresets.first().hex,
   customFavoriteColors: List<Color>,
   onSelectTool: (InkTool) -> Unit,
@@ -100,6 +135,20 @@ fun FloatingToolbar(
   onBrushSizeChange: (Float) -> Unit,
   onToggleEraser: () -> Unit,
   onToggleTapeMode: () -> Unit = {},
+  onToggleTextBoxMode: () -> Unit = {},
+  onToggleShapeMode: () -> Unit = {},
+  onSelectShapeKind: (CanvasShapeKind) -> Unit = {},
+  onSelectShapeColor: (String) -> Unit = {},
+  onShapeWidthChange: (Float) -> Unit = {},
+  onToggleShapeFilled: () -> Unit = {},
+  onToggleRuler: () -> Unit = {},
+  onToggleLassoMode: () -> Unit = {},
+  onOpenTablePicker: () -> Unit = {},
+  onOpenVideoPicker: () -> Unit = {},
+  onTogglePointerMode: () -> Unit = {},
+  onSelectLaserColor: (String) -> Unit = {},
+  onOpenImagePicker: () -> Unit = {},
+  onOpenLayersPanel: () -> Unit = {},
   onSelectTapeColor: (String) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
@@ -152,9 +201,139 @@ fun FloatingToolbar(
       }
     }
 
+    // Compact Shape Tool Floating Strip
+    AnimatedVisibility(
+      visible = isShapeMode,
+      enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+      exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+    ) {
+      Surface(
+        modifier = Modifier.padding(horizontal = 12.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.45f)),
+      ) {
+        Column(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            CanvasShapeKind.entries.forEach { kind ->
+              val icon = when (kind) {
+                CanvasShapeKind.LINE -> Icons.Outlined.HorizontalRule
+                CanvasShapeKind.ARROW -> Icons.Outlined.NorthEast
+                CanvasShapeKind.RECTANGLE -> Icons.Outlined.CropSquare
+                CanvasShapeKind.OVAL -> Icons.Outlined.Circle
+                CanvasShapeKind.TRIANGLE -> Icons.Outlined.ChangeHistory
+                CanvasShapeKind.DIAMOND -> Icons.Outlined.Category
+                CanvasShapeKind.STAR -> Icons.Outlined.StarOutline
+              }
+              val selected = selectedShapeKind == kind
+              ToolIconButton(
+                label = kind.displayName,
+                icon = icon,
+                isSelected = selected,
+                accentColor = Color(0xFF0EA5E9),
+                onClick = { onSelectShapeKind(kind) },
+                testTag = "shape_kind_${kind.name.lowercase()}",
+              )
+            }
+            IconButton(
+              onClick = onToggleShapeFilled,
+              modifier = Modifier.testTag("shape_fill_toggle"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.FormatColorFill,
+                contentDescription = "Toggle shape fill",
+                tint = if (shapeFilled) Color(0xFF0EA5E9) else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            ProShapeColorPresets.forEach { hex ->
+              ColorSwatchButton(
+                color = com.example.ui.components.parseHexColor(hex),
+                isSelected = shapeColorHex.equals(hex, true),
+                onClick = { onSelectShapeColor(hex) },
+                contentDesc = "Shape color $hex",
+                testTag = "shape_color_$hex",
+              )
+            }
+            Box(
+              modifier =
+                Modifier
+                  .width(1.dp)
+                  .height(20.dp)
+                  .background(MaterialTheme.colorScheme.outlineVariant),
+            )
+            Text(
+              text = "${shapeStrokeWidthDp.roundToInt()}dp",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(8.dp))
+                  .clickable {
+                    val next = when {
+                      shapeStrokeWidthDp < 3f -> 3f
+                      shapeStrokeWidthDp < 6f -> 6f
+                      shapeStrokeWidthDp < 9f -> 9f
+                      else -> 2f
+                    }
+                    onShapeWidthChange(next)
+                  }
+                  .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+        }
+      }
+    }
+
+    // Compact Laser Pointer Color Pill
+    AnimatedVisibility(
+      visible = isPointerMode,
+      enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+      exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF2D55).copy(alpha = 0.45f)),
+        shadowElevation = 8.dp,
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text("Laser", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          listOf("#FF2D55" to "Red", "#22D3EE" to "Cyan", "#A855F7" to "Violet").forEach { (hex, name) ->
+            ColorSwatchButton(
+              color = com.example.ui.components.parseHexColor(hex),
+              isSelected = laserColorHex.equals(hex, true),
+              onClick = { onSelectLaserColor(hex) },
+              contentDesc = "Laser color $name",
+              testTag = "laser_color_${name.lowercase()}",
+            )
+          }
+        }
+      }
+    }
+
     // Expandable brush settings drawer (Color Palette + Size Slider)
     AnimatedVisibility(
-      visible = activePanel == ToolbarPanel.COLOR_AND_SIZE && !isEraserMode && !isTapeMode,
+      visible = activePanel == ToolbarPanel.COLOR_AND_SIZE && !isEraserMode && !isTapeMode && !isTextBoxMode && !isShapeMode && !isLassoMode && !isPointerMode,
       enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
       exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
     ) {
@@ -335,7 +514,7 @@ fun FloatingToolbar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         InkTool.entries.forEach { tool ->
-          val isSelected = !isEraserMode && !isTapeMode && selectedTool == tool
+          val isSelected = !isEraserMode && !isTapeMode && !isTextBoxMode && !isShapeMode && !isLassoMode && !isPointerMode && selectedTool == tool
           ToolIconButton(
             label = tool.displayName,
             icon = iconForTool(tool, isSelected),
@@ -375,10 +554,38 @@ fun FloatingToolbar(
           testTag = "tool_eraser",
         )
 
-        // Active Recall Tape Tool toggle
+        // Floating Canvas Text Box (`T`) Tool
+        ToolIconButton(
+          label = "Text Box",
+          icon = if (isTextBoxMode) Icons.Rounded.Title else Icons.Outlined.Title,
+          isSelected = isTextBoxMode,
+          accentColor = Color(0xFF8B5CF6),
+          onClick = {
+            if (!isTextBoxMode) {
+              activePanel = ToolbarPanel.NONE
+            }
+            onToggleTextBoxMode()
+          },
+          testTag = "tool_text_box",
+        )
+
+        // Canvas Image Input Tool (Gallery / Camera)
+        ToolIconButton(
+          label = "Insert Image",
+          icon = Icons.Outlined.AddPhotoAlternate,
+          isSelected = false,
+          accentColor = Color(0xFF0EA5E9),
+          onClick = {
+            activePanel = ToolbarPanel.NONE
+            onOpenImagePicker()
+          },
+          testTag = "tool_canvas_image",
+        )
+
+        // Active Recall Tape Tool toggle (distinct Label/band icon)
         ToolIconButton(
           label = "Recall Tape",
-          icon = if (isTapeMode) Icons.Rounded.Layers else Icons.Outlined.Layers,
+          icon = if (isTapeMode) Icons.Rounded.Label else Icons.Outlined.Label,
           isSelected = isTapeMode,
           accentColor = com.example.ui.components.parseHexColor(selectedTapeColorHex),
           onClick = {
@@ -389,6 +596,99 @@ fun FloatingToolbar(
           },
           testTag = "tool_tape",
         )
+
+        // Shape Vector Tool
+        ToolIconButton(
+          label = "Shapes",
+          icon = if (isShapeMode) Icons.Rounded.Category else Icons.Outlined.Category,
+          isSelected = isShapeMode,
+          accentColor = Color(0xFF0EA5E9),
+          onClick = {
+            activePanel = ToolbarPanel.NONE
+            onToggleShapeMode()
+          },
+          testTag = "tool_shape",
+        )
+
+        // Virtual Ruler Overlay Tool
+        ToolIconButton(
+          label = "Ruler",
+          icon = if (isRulerActive) Icons.Rounded.Straighten else Icons.Outlined.Straighten,
+          isSelected = isRulerActive,
+          accentColor = Color(0xFF22D3EE),
+          onClick = {
+            activePanel = ToolbarPanel.NONE
+            onToggleRuler()
+          },
+          testTag = "tool_ruler",
+        )
+
+        // Lasso Selection Tool
+        ToolIconButton(
+          label = "Lasso",
+          icon = if (isLassoMode) Icons.Rounded.Gesture else Icons.Outlined.Gesture,
+          isSelected = isLassoMode,
+          accentColor = Color(0xFF8B5CF6),
+          onClick = {
+            activePanel = ToolbarPanel.NONE
+            onToggleLassoMode()
+          },
+          testTag = "tool_lasso",
+        )
+
+        // Editable Table Tool
+        ToolIconButton(
+          label = "Table",
+          icon = Icons.Outlined.TableChart,
+          isSelected = false,
+          accentColor = Color(0xFF10B981),
+          onClick = {
+            activePanel = ToolbarPanel.NONE
+            onOpenTablePicker()
+          },
+          testTag = "tool_table",
+        )
+
+        // Video Attachment Tool
+        ToolIconButton(
+          label = "Video",
+          icon = Icons.Outlined.VideoLibrary,
+          isSelected = false,
+          accentColor = Color(0xFFF59E0B),
+          onClick = {
+            activePanel = ToolbarPanel.NONE
+            onOpenVideoPicker()
+          },
+          testTag = "tool_video",
+        )
+
+        // Ephemeral Laser Pointer Tool
+        ToolIconButton(
+          label = "Pointer",
+          icon = if (isPointerMode) Icons.Rounded.FiberManualRecord else Icons.Outlined.FiberManualRecord,
+          isSelected = isPointerMode,
+          accentColor = com.example.ui.components.parseHexColor(laserColorHex),
+          onClick = {
+            activePanel = ToolbarPanel.NONE
+            onTogglePointerMode()
+          },
+          testTag = "tool_pointer",
+        )
+
+        // Layers Panel Button (distinct stacked Layers icon)
+        Box(contentAlignment = Alignment.Center) {
+          ToolIconButton(
+            label = "Layers ($layerCount)",
+            icon = Icons.Outlined.Layers,
+            isSelected = false,
+            accentColor = Color(0xFF22D3EE),
+            onClick = {
+              activePanel = ToolbarPanel.NONE
+              onOpenLayersPanel()
+            },
+            testTag = "tool_layers",
+          )
+        }
 
         // Color dot + size trigger
         Box(

@@ -96,12 +96,20 @@ interface NoteRepository {
 
   // Vector Ink Pages
   suspend fun loadPageStrokes(noteId: String, pageIndex: Int = 0): List<DecodedStroke>
+  suspend fun loadPageCanvasMeta(noteId: String, pageIndex: Int = 0): com.example.data.model.CanvasPageMeta
   suspend fun savePageStrokes(
     noteId: String,
     strokes: List<Stroke>,
     toolResolver: (Stroke) -> InkTool,
     pageIndex: Int = 0,
+    layerResolver: (Stroke) -> String = { com.example.data.model.CanvasLayerMeta.DEFAULT_INK_LAYER_ID },
+    canvasMetaJson: String? = null,
   ): SyncStatus
+  suspend fun savePageCanvasMeta(
+    noteId: String,
+    pageIndex: Int,
+    canvasMetaJson: String,
+  )
 
   // Nested Categories
   suspend fun createCategory(
@@ -145,6 +153,7 @@ interface NoteRepository {
   fun observePageTapes(noteId: String, pageIndex: Int): Flow<List<NoteTapeEntity>>
   suspend fun getTapesForPage(noteId: String, pageIndex: Int): List<NoteTapeEntity>
   suspend fun saveTape(tape: NoteTapeEntity)
+  suspend fun replacePageTapes(noteId: String, pageIndex: Int, tapes: List<NoteTapeEntity>)
   suspend fun setTapeRevealed(tapeId: String, revealed: Boolean)
   suspend fun setAllTapesRevealed(noteId: String, pageIndex: Int, revealed: Boolean)
   suspend fun deleteTape(tapeId: String)
@@ -169,6 +178,7 @@ interface NoteRepository {
   suspend fun setStickyWidgetPinned(id: String, pinned: Boolean)
   suspend fun reorderStickyNotes(orderedIds: List<String>)
   suspend fun updateStickyReminder(id: String, reminderAt: Long?)
+  suspend fun updateStickyLocked(id: String, isLocked: Boolean)
   suspend fun moveStickyToTrash(id: String)
   suspend fun restoreStickyFromTrash(id: String)
   suspend fun deleteStickyForever(id: String)
@@ -455,16 +465,27 @@ class OfflineFirstNoteRepository(
       InkStorageSerializer.decode(page.inkBatchBlob, page.brushMetaJson)
     }
 
+  override suspend fun loadPageCanvasMeta(
+    noteId: String,
+    pageIndex: Int,
+  ): com.example.data.model.CanvasPageMeta =
+    withContext(Dispatchers.IO) {
+      val page = noteDao.getPage(noteId, pageIndex)
+      com.example.data.model.CanvasMetaJsonHelper.parse(page?.canvasMetaJson)
+    }
+
   override suspend fun savePageStrokes(
     noteId: String,
     strokes: List<Stroke>,
     toolResolver: (Stroke) -> InkTool,
     pageIndex: Int,
+    layerResolver: (Stroke) -> String,
+    canvasMetaJson: String?,
   ): SyncStatus =
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
       val existingPage = noteDao.getPage(noteId, pageIndex)
-      val encoded = InkStorageSerializer.encode(strokes, toolResolver)
+      val encoded = InkStorageSerializer.encode(strokes, toolResolver, layerResolver)
       val pageEntity =
         NotePageEntity(
           id = pageIdFor(noteId, pageIndex),
@@ -474,6 +495,7 @@ class OfflineFirstNoteRepository(
           brushMetaJson = encoded.brushMetaJson,
           backgroundPdfPage = existingPage?.backgroundPdfPage,
           aiSummary = existingPage?.aiSummary.orEmpty(),
+          canvasMetaJson = canvasMetaJson ?: existingPage?.canvasMetaJson.orEmpty(),
           updatedAt = now,
         )
       noteDao.upsertPage(pageEntity)
@@ -495,6 +517,35 @@ class OfflineFirstNoteRepository(
       noteDao.touchNote(noteId, now, finalStatus.name)
       finalStatus
     }
+
+  override suspend fun savePageCanvasMeta(
+    noteId: String,
+    pageIndex: Int,
+    canvasMetaJson: String,
+  ) {
+    withContext(Dispatchers.IO) {
+      val now = System.currentTimeMillis()
+      val existingPage = noteDao.getPage(noteId, pageIndex)
+      val pageEntity =
+        if (existingPage != null) {
+          existingPage.copy(canvasMetaJson = canvasMetaJson, updatedAt = now)
+        } else {
+          NotePageEntity(
+            id = pageIdFor(noteId, pageIndex),
+            noteId = noteId,
+            pageIndex = pageIndex,
+            inkBatchBlob = ByteArray(0),
+            brushMetaJson = "[]",
+            backgroundPdfPage = null,
+            aiSummary = "",
+            canvasMetaJson = canvasMetaJson,
+            updatedAt = now,
+          )
+        }
+      noteDao.upsertPage(pageEntity)
+      noteDao.touchNote(noteId, now, SyncStatus.LOCAL.name)
+    }
+  }
 
   // ---- Categories ----
 
@@ -764,6 +815,15 @@ class OfflineFirstNoteRepository(
     withContext(Dispatchers.IO) { noteTapeDao.upsertTape(tape) }
   }
 
+  override suspend fun replacePageTapes(noteId: String, pageIndex: Int, tapes: List<NoteTapeEntity>) {
+    withContext(Dispatchers.IO) {
+      noteTapeDao.deleteTapesForPage(noteId, pageIndex)
+      if (tapes.isNotEmpty()) {
+        noteTapeDao.upsertTapes(tapes)
+      }
+    }
+  }
+
   override suspend fun setTapeRevealed(tapeId: String, revealed: Boolean) {
     withContext(Dispatchers.IO) { noteTapeDao.setTapeRevealed(tapeId, revealed) }
   }
@@ -876,6 +936,12 @@ class OfflineFirstNoteRepository(
   override suspend fun updateStickyReminder(id: String, reminderAt: Long?) {
     withContext(Dispatchers.IO) {
       stickyNoteDao.updateReminder(id, reminderAt, System.currentTimeMillis())
+    }
+  }
+
+  override suspend fun updateStickyLocked(id: String, isLocked: Boolean) {
+    withContext(Dispatchers.IO) {
+      stickyNoteDao.updateLocked(id, isLocked, System.currentTimeMillis())
     }
   }
 
@@ -1004,6 +1070,7 @@ class OfflineFirstNoteRepository(
       isTrashed = isTrashed,
       trashedAt = trashedAt,
       isWidgetPinned = isWidgetPinned,
+      isLocked = isLocked,
       createdAt = createdAt,
       updatedAt = updatedAt,
     )
@@ -1021,6 +1088,7 @@ class OfflineFirstNoteRepository(
       isTrashed = isTrashed,
       trashedAt = trashedAt,
       isWidgetPinned = isWidgetPinned,
+      isLocked = isLocked,
       createdAt = createdAt,
       updatedAt = updatedAt,
     )

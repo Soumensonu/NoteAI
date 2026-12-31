@@ -5,13 +5,13 @@
     <string name="nav_ai_chat">AI چیٹ</string>
     <string name="nav_settings">ترتیبات</string>
     <string name="home_subtitle">ڈیجیٹل نوٹ بک</string>
-    <string name="home_search_hint">نوٹس، فولڈرز، AI تلاش کریں…</string>
+    <string name="home_search_hint">نوٹس، سیکشنز، AI تلاش کریں…</string>
     <string name="home_pinned_section">پن کیے گئے</string>
-    <string name="home_categories_section">فولڈرز اور نوٹ بکس</string>
-    <string name="home_uncategorized_section">بغیر فولڈر</string>
+    <string name="home_categories_section">سیکشنز اور نوٹ بکس</string>
+    <string name="home_uncategorized_section">بغیر سیکشن</string>
     <string name="filter_all">سب</string>
     <string name="filter_notes">نوٹس</string>
-    <string name="filter_categories">فولڈرز</string>
+    <string name="filter_categories">سیکشنز</string>
     <string name="filter_tags">ٹیگز</string>
     <string name="filter_pinned">پن</string>
     <string name="ai_chat_title">میری نوٹ بک سے پوچھیں</string>
@@ -56,4 +56,10 @@
     <string name="mode_text_checklist">ٹیکسٹ اور فہرست</string>
     <string name="sticky_board_title">اسٹکی نوٹس</string>
     <string name="voice_note_action">وائس نوٹ</string>
+    <string name="section_add_subsection">ذیلی سیکشن شامل کریں</string>
+    <string name="vault_lock_and_hide">لاک اور چھپائیں</string>
+    <string name="vault_unhide_restore">دوبارہ دکھائیں / بحال کریں</string>
+    <string name="vault_open_action">والٹ کھولیں</string>
+    <string name="vault_moved_snackbar">سیکرٹ والٹ میں منتقل کر دیا گیا</string>
+    <string name="vault_restored_snackbar">سیکرٹ والٹ سے بحال کر دیا گیا</string>
 </resources>

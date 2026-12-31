@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI چيٽ</string>
     <string name="nav_settings">سيٽنگس</string>
     <string name="home_subtitle">ڊجيٽل نوٽ بڪ</string>
-    <string name="home_search_hint">نوٽس، فولڊر، AI ڳوليو…</string>
+    <string name="home_search_hint">نوٽس، سيڪشن، AI ڳوليو…</string>
     <string name="filter_all">سڀ</string>
     <string name="filter_notes">نوٽس</string>
-    <string name="filter_categories">فولڊر</string>
+    <string name="filter_categories">سيڪشن</string>
     <string name="filter_tags">ٽيگز</string>
     <string name="filter_pinned">پن</string>
     <string name="ai_chat_title">منھنجي نوٽ بڪ کان پڇو</string>
@@ -45,4 +45,10 @@
     <string name="editor_done">مڪمل</string>
     <string name="editor_empty_read_hint">هن نوٽ ۾ اڃا ڪا لکڻي ناهي. لکڻ لاءِ ترميم دٻايو.</string>
     <string name="editor_read_only_ink_hint">ڏسڻ جو موڊ • زوم لاءِ پنچ ڪريو، لکڻ لاءِ ترميم دٻايو</string>
+    <string name="section_add_subsection">ذيلي سيڪشن شامل ڪريو</string>
+    <string name="vault_lock_and_hide">لاڪ ۽ لڪايو</string>
+    <string name="vault_unhide_restore">وري ڏيکاريو</string>
+    <string name="vault_open_action">والٽ کوليو</string>
+    <string name="vault_moved_snackbar">ڳجهي والٽ ڏانهن منتقل ڪيو ويو</string>
+    <string name="vault_restored_snackbar">ڳجهي والٽ مان بحال ڪيو ويو</string>
 </resources>

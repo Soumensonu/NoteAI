@@ -133,6 +133,7 @@ import com.example.ui.home.HomeDashboardScreen
 import com.example.ui.home.WorkspaceViewModel
 import com.example.ui.notebooks.NotebooksScreen
 import com.example.ui.security.AppLockScreen
+import com.example.ui.security.SecretVaultScreen
 import com.example.ui.security.VerifyPinDialog
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.sticky.StickyNotesStandaloneScreen
@@ -470,16 +471,29 @@ private fun WorkspaceShellScreen(
   var metadataNoteId by remember { mutableStateOf<String?>(null) }
   var showAccountSheet by remember { mutableStateOf(false) }
   var showRecycleBin by remember { mutableStateOf(false) }
+  var showSecretVault by remember { mutableStateOf(false) }
   var showStickyOverlay by remember { mutableStateOf(initialOpenStickyBoard) }
   var deepLinkStickyId by remember { mutableStateOf(initialOpenStickyId) }
   var pendingUnlockNote by remember { mutableStateOf<NoteItem?>(null) }
   var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
+  fun notifyMovedToVault() {
+    scope.launch {
+      val res = snackbarHostState.showSnackbar(
+        message = context.getString(R.string.vault_moved_snackbar),
+        actionLabel = context.getString(R.string.vault_open_action),
+      )
+      if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+        showSecretVault = true
+      }
+    }
+  }
+
   fun openNoteWithLockCheck(noteId: String) {
-    val target = uiState.notes.firstOrNull { it.id == noteId }
+    val target = uiState.allNotes.firstOrNull { it.id == noteId }
     val parentLocked =
       target?.categoryId?.let { cid ->
-        uiState.categories.firstOrNull { it.id == cid }?.isLocked == true
+        uiState.allCategories.firstOrNull { it.id == cid }?.isLocked == true
       } == true
     if (target != null && (target.isLocked || parentLocked) && securitySettings.hasPin) {
       pendingUnlockNote = target
@@ -517,6 +531,7 @@ private fun WorkspaceShellScreen(
   BackHandler {
     when {
       pendingUnlockNote != null -> pendingUnlockNote = null
+      showSecretVault -> showSecretVault = false
       showRecycleBin -> showRecycleBin = false
       showStickyOverlay -> showStickyOverlay = false
       showAccountSheet -> showAccountSheet = false
@@ -676,6 +691,15 @@ private fun WorkspaceShellScreen(
               },
               onRequestMoveCategory = { cat -> movingCategory = cat },
               onToggleCategoryPin = { cat -> viewModel.toggleCategoryPin(cat.id, !cat.isPinned) },
+              onLockHideCategory = { cat ->
+                viewModel.updateCategoryLocked(cat.id, true)
+                popCategoryDetail()
+                notifyMovedToVault()
+              },
+              onLockHideNote = { note ->
+                viewModel.updateNoteLocked(note.id, true)
+                notifyMovedToVault()
+              },
               onRequestDeleteCategory = ::requestDeleteCategory,
             )
           } else {
@@ -705,6 +729,14 @@ private fun WorkspaceShellScreen(
               onRequestMoveCategory = { cat -> movingCategory = cat },
               onRequestDeleteCategory = ::requestDeleteCategory,
               onToggleCategoryPin = { cat -> viewModel.toggleCategoryPin(cat.id, !cat.isPinned) },
+              onLockHideNote = { note ->
+                viewModel.updateNoteLocked(note.id, true)
+                notifyMovedToVault()
+              },
+              onLockHideCategory = { cat ->
+                viewModel.updateCategoryLocked(cat.id, true)
+                notifyMovedToVault()
+              },
               onReorderPinned = viewModel::movePinnedEntry,
               onQuickInkSketch = {
                 viewModel.createNote(
@@ -813,6 +845,14 @@ private fun WorkspaceShellScreen(
               viewModel.moveStickyToTrash(sticky.id)
               scope.launch { snackbarHostState.showSnackbar("Sticky note moved to Recycle Bin") }
             },
+            onLockHideNote = { note ->
+              viewModel.updateNoteLocked(note.id, true)
+              notifyMovedToVault()
+            },
+            onLockHideSticky = { sticky ->
+              viewModel.toggleStickyLocked(sticky.id, true)
+              notifyMovedToVault()
+            },
           )
 
         MainTab.AI_CHAT ->
@@ -843,6 +883,7 @@ private fun WorkspaceShellScreen(
             defaultPaperTemplate = uiState.defaultPaperTemplate,
             noteCount = uiState.notes.size,
             trashCount = uiState.trashCount,
+            vaultItemCount = uiState.vaultItemCount,
             categories = uiState.categories,
             tags = uiState.tags,
             linkCount = uiState.allLinks.size,
@@ -875,6 +916,7 @@ private fun WorkspaceShellScreen(
             onAppLanguageChange = viewModel::setAppLanguage,
             onDefaultTemplateChange = viewModel::setDefaultPaperTemplate,
             onOpenRecycleBin = { showRecycleBin = true },
+            onOpenSecretVault = { showSecretVault = true },
             onCreateCategory = {
               editingCategory = null
               createCategoryParentId = null
@@ -1087,7 +1129,7 @@ private fun WorkspaceShellScreen(
       }
 
     CategoryEditorDialog(
-      title = if (existing == null) "New Folder" else "Edit Folder",
+      title = if (existing == null) "New Section" else "Edit Section",
       initialName = existing?.name.orEmpty(),
       initialParentId = existing?.parentId ?: createCategoryParentId,
       initialColorHex = existing?.colorHex ?: "#1D3557",
@@ -1274,7 +1316,28 @@ private fun WorkspaceShellScreen(
       onDeleteToTrash = { sticky ->
         viewModel.moveStickyToTrash(sticky.id)
       },
+      onLockHideSticky = { sticky ->
+        viewModel.toggleStickyLocked(sticky.id, true)
+        notifyMovedToVault()
+      },
       onBack = { showStickyOverlay = false },
+    )
+  }
+
+  if (showSecretVault) {
+    SecretVaultScreen(
+      securitySettings = securitySettings,
+      allCategories = uiState.allCategories,
+      vaultCategories = uiState.vaultCategories,
+      vaultNotes = uiState.vaultNotes,
+      vaultStickyNotes = uiState.vaultStickyNotes,
+      onVerifyPin = viewModel::verifyAppLockPin,
+      onSetPin = viewModel::setAppLockPin,
+      onOpenNote = { noteId -> onOpenNote(noteId) },
+      onUnhideCategory = { cat -> viewModel.updateCategoryLocked(cat.id, false) },
+      onUnhideNote = { note -> viewModel.updateNoteLocked(note.id, false) },
+      onUnhideSticky = { sticky -> viewModel.toggleStickyLocked(sticky.id, false) },
+      onBack = { showSecretVault = false },
     )
   }
 

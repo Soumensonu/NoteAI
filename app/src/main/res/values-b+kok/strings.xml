@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI संवाद</string>
     <string name="nav_settings">सेटिंग्स</string>
     <string name="home_subtitle">डिजिटल नोटबुक</string>
-    <string name="home_search_hint">नोट्स, फोल्डर, AI सोदात…</string>
+    <string name="home_search_hint">नोट्स, विभाग, AI सोदात…</string>
     <string name="filter_all">सगळे</string>
     <string name="filter_notes">नोट्स</string>
-    <string name="filter_categories">फोल्डर</string>
+    <string name="filter_categories">विभाग</string>
     <string name="filter_tags">टॅग</string>
     <string name="filter_pinned">पिन</string>
     <string name="ai_chat_title">म्हज्या नोटबुकाक विचारात</string>
@@ -44,4 +44,10 @@
     <string name="editor_done">जालें</string>
     <string name="editor_empty_read_hint">ह्या नोटांत अजून मजकूर ना. बरोवपाक संपादित करात दाबात.</string>
     <string name="editor_read_only_ink_hint">पळोवपाचो मोड • झूम खातीर पिंच करात, बरोवपाक संपादित करात दाबात</string>
+    <string name="section_add_subsection">उपविभाग जोडात</string>
+    <string name="vault_lock_and_hide">लॉक आनी लिपयात</string>
+    <string name="vault_unhide_restore">परत दाखयात</string>
+    <string name="vault_open_action">वॉल्ट उगडात</string>
+    <string name="vault_moved_snackbar">गुपित वॉल्टांत व्हेले</string>
+    <string name="vault_restored_snackbar">गुपित वॉल्टांतल्यान परत हाडले</string>
 </resources>

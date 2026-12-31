@@ -1,8 +1,12 @@
 package com.example.ui.canvas
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -24,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -38,19 +41,24 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TextSnippet
+import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -58,6 +66,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -65,7 +74,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,14 +90,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.media.NoteExportHelper
+import com.example.data.media.NoteImageHelper
+import com.example.data.media.NoteVideoHelper
 import com.example.data.media.PdfDocumentHelper
 import com.example.data.model.PaperTemplate
 import com.example.data.model.SyncStatus
@@ -99,6 +115,7 @@ import com.example.ui.theme.LocalNoteAiVisuals
 import com.example.ui.theme.SageSynced
 import java.io.File
 import java.io.FileOutputStream
+import java.util.UUID
 import kotlinx.coroutines.launch
 
 @Composable
@@ -132,6 +149,51 @@ fun DrawingCanvasScreen(
   var showPdfExportDialog by remember { mutableStateOf(false) }
   var showReminderDialog by remember { mutableStateOf(false) }
   var pendingExportOptions by remember { mutableStateOf(Triple(false, true, false)) }
+  var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
+  val canvasImagePickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+      if (uri != null) {
+        scope.launch {
+          val imported = NoteImageHelper.importImageFromUri(context, uri)
+          if (imported != null) {
+            viewModel.addCanvasImage(imported.absolutePath)
+          } else {
+            snackbarHostState.showSnackbar("Could not load selected image.")
+          }
+        }
+      }
+    }
+
+  val canvasCameraLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+      val file = pendingCameraFile
+      pendingCameraFile = null
+      if (success && file != null && file.exists() && file.length() > 0L) {
+        viewModel.addCanvasImage(file.absolutePath)
+      } else {
+        file?.delete()
+      }
+    }
+
+  val canvasVideoPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+      if (uri != null) {
+        scope.launch {
+          val imported = NoteVideoHelper.importVideoFromUri(context, uri)
+          if (imported != null) {
+            viewModel.addCanvasVideo(
+              pathOrUri = imported.pathOrUri,
+              isContentUri = imported.isContentUri,
+              displayName = imported.displayName,
+              durationMs = imported.durationMs,
+            )
+          } else {
+            snackbarHostState.showSnackbar("Could not attach selected video.")
+          }
+        }
+      }
+    }
 
   val notificationPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -175,6 +237,25 @@ fun DrawingCanvasScreen(
 
   val hasHiddenTapes = pageTapes.any { !it.isRevealed }
   val visuals = LocalNoteAiVisuals.current
+  val view = LocalView.current
+
+  // Keep status bar icons crisp & dark on bright archival paper in Ink mode (even in Dark Mode).
+  DisposableEffect(visuals.isDark, uiState.isTextMode) {
+    val window = context.findActivity()?.window
+    val controller = if (window != null) WindowCompat.getInsetsController(window, view) else null
+    controller?.isAppearanceLightStatusBars = if (!uiState.isTextMode) true else !visuals.isDark
+    onDispose {
+      controller?.isAppearanceLightStatusBars = !visuals.isDark
+    }
+  }
+
+  val topBarIconColor = if (visuals.isDark) Color(0xFFF1F5F9) else MaterialTheme.colorScheme.onSurface
+  val topBarIconDisabledColor =
+    if (visuals.isDark) Color.White.copy(alpha = 0.35f)
+    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+  val topBarTitleColor = if (visuals.isDark) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
+  val topBarSubtitleColor =
+    if (visuals.isDark) Color(0xFF94A3B8) else MaterialTheme.colorScheme.onSurfaceVariant
 
   BackHandler(enabled = uiState.isEditing) {
     focusManager.clearFocus()
@@ -195,6 +276,41 @@ fun DrawingCanvasScreen(
       InkCanvasView(
         template = uiState.template,
         strokes = uiState.strokes,
+        strokeLayerIds = uiState.strokeLayerIds,
+        layers = uiState.layers,
+        activeLayerId = uiState.activeLayerId,
+        textBoxes = uiState.textBoxes,
+        canvasImages = uiState.canvasImages,
+        shapes = uiState.shapes,
+        tables = uiState.tables,
+        videos = uiState.videos,
+        selectedTextBoxId = uiState.selectedTextBoxId,
+        editingTextBoxId = uiState.editingTextBoxId,
+        selectedImageId = uiState.selectedImageId,
+        selectedShapeId = uiState.selectedShapeId,
+        selectedTableId = uiState.selectedTableId,
+        selectedVideoId = uiState.selectedVideoId,
+        isTextBoxMode = uiState.isTextBoxMode && uiState.isEditing,
+        isShapeMode = uiState.isShapeMode && uiState.isEditing,
+        selectedShapeKind = uiState.selectedShapeKind,
+        shapeColorHex = uiState.shapeColorHex,
+        shapeStrokeWidthDp = uiState.shapeStrokeWidthDp,
+        shapeFilled = uiState.shapeFilled,
+        isRulerActive = uiState.isRulerActive && uiState.isEditing,
+        rulerState = uiState.rulerState,
+        onRulerChange = viewModel::updateRulerState,
+        onCloseRuler = viewModel::closeRuler,
+        isLassoMode = uiState.isLassoMode && uiState.isEditing,
+        lassoSelection = uiState.lassoSelection,
+        onLassoLoopComplete = viewModel::performLassoSelection,
+        onMoveLassoSelection = viewModel::moveLassoSelection,
+        onResizeLassoSelection = viewModel::resizeLassoSelection,
+        onDuplicateLassoSelection = viewModel::duplicateLassoSelection,
+        onRecolorLassoSelection = viewModel::recolorLassoSelection,
+        onDeleteLassoSelection = viewModel::deleteLassoSelection,
+        onClearLassoSelection = viewModel::clearLassoSelection,
+        isPointerMode = uiState.isPointerMode,
+        laserColorHex = uiState.laserColorHex,
         currentBrush = currentBrush,
         onGetNextBrush = { viewModel.getCurrentBrush() },
         onStrokesFinished = viewModel::onStrokesFinished,
@@ -211,6 +327,29 @@ fun DrawingCanvasScreen(
         onAddTape = viewModel::addTape,
         onToggleTapeReveal = viewModel::toggleTapeReveal,
         onDeleteTape = viewModel::deleteTape,
+        onPlaceTextBox = viewModel::placeTextBox,
+        onSelectTextBox = viewModel::selectTextBox,
+        onStartEditingTextBox = viewModel::startEditingTextBox,
+        onMoveResizeTextBox = viewModel::moveResizeTextBox,
+        onUpdateTextBoxStyle = viewModel::updateTextBoxStyle,
+        onDeleteTextBox = viewModel::deleteTextBox,
+        onSelectImage = viewModel::selectImage,
+        onMoveResizeImage = viewModel::moveResizeImage,
+        onToggleImageBehindInk = viewModel::toggleImageBehindInk,
+        onDeleteImage = viewModel::deleteCanvasImage,
+        onCommitShape = viewModel::commitShape,
+        onSelectShape = viewModel::selectShape,
+        onMoveResizeShape = viewModel::moveResizeShape,
+        onUpdateShapeStyle = viewModel::updateShapeStyle,
+        onDeleteShape = viewModel::deleteShape,
+        onSelectTable = viewModel::selectTable,
+        onMoveResizeTable = viewModel::moveResizeTable,
+        onUpdateTable = viewModel::updateTable,
+        onDeleteTable = viewModel::deleteTable,
+        onSelectVideo = viewModel::selectVideo,
+        onPlayVideo = viewModel::playVideo,
+        onMoveResizeVideo = viewModel::moveResizeVideo,
+        onDeleteVideo = viewModel::deleteVideo,
         onCanvasSizeMeasured = viewModel::onCanvasSizeMeasured,
         modifier = Modifier.fillMaxSize(),
       )
@@ -218,7 +357,18 @@ fun DrawingCanvasScreen(
 
     // Gentle empty-page hint that fades out as soon as the user begins sketching
     AnimatedVisibility(
-      visible = !uiState.isTextMode && !uiState.isLoading && uiState.isEditing && uiState.strokes.isEmpty() && uiState.pdfPageBitmap == null && pageTapes.isEmpty(),
+      visible =
+        !uiState.isTextMode &&
+          !uiState.isLoading &&
+          uiState.isEditing &&
+          uiState.strokes.isEmpty() &&
+          uiState.pdfPageBitmap == null &&
+          pageTapes.isEmpty() &&
+          uiState.textBoxes.isEmpty() &&
+          uiState.canvasImages.isEmpty() &&
+          uiState.shapes.isEmpty() &&
+          uiState.tables.isEmpty() &&
+          uiState.videos.isEmpty(),
       enter = fadeIn(),
       exit = fadeOut(),
       modifier = Modifier.align(Alignment.Center),
@@ -237,7 +387,7 @@ fun DrawingCanvasScreen(
       }
     }
 
-    // Subtle read-only Ink View Mode pill at bottom center
+    // Read-only Ink View Mode pill + Presentation Laser Pointer toggle at bottom center
     AnimatedVisibility(
       visible = !uiState.isTextMode && !uiState.isLoading && !uiState.isEditing,
       enter = fadeIn(),
@@ -248,25 +398,54 @@ fun DrawingCanvasScreen(
           .navigationBarsPadding()
           .padding(bottom = 18.dp),
     ) {
-      Surface(
-        shape = RoundedCornerShape(50),
-        color =
-          if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.88f)
-          else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-        border = BorderStroke(
-          1.dp,
-          Brush.horizontalGradient(
-            listOf(Color(0xFF22D3EE).copy(alpha = 0.35f), Color(0xFF8B5CF6).copy(alpha = 0.35f)),
-          ),
-        ),
-        shadowElevation = 4.dp,
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(
-          text = stringResource(R.string.editor_read_only_ink_hint),
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        Surface(
+          shape = RoundedCornerShape(50),
+          color =
+            if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.88f)
+            else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+          border = BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(
+              listOf(Color(0xFF22D3EE).copy(alpha = 0.35f), Color(0xFF8B5CF6).copy(alpha = 0.35f)),
+            ),
+          ),
+          shadowElevation = 4.dp,
+        ) {
+          Text(
+            text = if (uiState.isPointerMode) "Laser Pointer active" else stringResource(R.string.editor_read_only_ink_hint),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+          )
+        }
+        Surface(
+          shape = CircleShape,
+          color =
+            if (uiState.isPointerMode) Color(0xFFFF2D55).copy(alpha = 0.92f)
+            else if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.92f)
+            else MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+          border = BorderStroke(1.dp, Color(0xFFFF2D55).copy(alpha = if (uiState.isPointerMode) 0.9f else 0.45f)),
+          shadowElevation = 4.dp,
+          modifier =
+            Modifier
+              .minimumInteractiveComponentSize()
+              .clip(CircleShape)
+              .clickable(onClick = viewModel::togglePointerMode)
+              .testTag("view_mode_pointer_toggle"),
+        ) {
+          Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = if (uiState.isPointerMode) Icons.Rounded.FiberManualRecord else Icons.Outlined.FiberManualRecord,
+              contentDescription = "Toggle laser pointer",
+              tint = if (uiState.isPointerMode) Color.White else Color(0xFFFF2D55),
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
       }
     }
 
@@ -295,6 +474,7 @@ fun DrawingCanvasScreen(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.94f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        contentColor = topBarIconColor,
         tonalElevation = 4.dp,
         shadowElevation = 8.dp,
         border = BorderStroke(
@@ -315,11 +495,16 @@ fun DrawingCanvasScreen(
               keyboardController?.hide()
               onNavigateBack()
             },
+            colors = IconButtonDefaults.iconButtonColors(
+              contentColor = topBarIconColor,
+              disabledContentColor = topBarIconDisabledColor,
+            ),
             modifier = Modifier.testTag("canvas_back_button"),
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
               contentDescription = stringResource(R.string.action_back),
+              tint = topBarIconColor,
             )
           }
 
@@ -329,7 +514,7 @@ fun DrawingCanvasScreen(
             Text(
               text = uiState.title,
               style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurface,
+              color = topBarTitleColor,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
@@ -341,7 +526,7 @@ fun DrawingCanvasScreen(
                 when (uiState.syncStatus) {
                   SyncStatus.SYNCED -> SageSynced
                   SyncStatus.PENDING -> MaterialTheme.colorScheme.secondary
-                  SyncStatus.LOCAL, SyncStatus.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+                  SyncStatus.LOCAL, SyncStatus.OFFLINE -> topBarSubtitleColor
                 }
               Box(
                 modifier =
@@ -359,7 +544,7 @@ fun DrawingCanvasScreen(
               Text(
                 text = statusText,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = topBarSubtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -367,26 +552,38 @@ fun DrawingCanvasScreen(
           }
 
           if (uiState.isEditing) {
+            val undoEnabled = if (uiState.isTextMode) uiState.canUndoText else uiState.canUndo
             IconButton(
               onClick = { if (uiState.isTextMode) viewModel.undoText() else viewModel.undo() },
-              enabled = if (uiState.isTextMode) uiState.canUndoText else uiState.canUndo,
+              enabled = undoEnabled,
+              colors = IconButtonDefaults.iconButtonColors(
+                contentColor = topBarIconColor,
+                disabledContentColor = topBarIconDisabledColor,
+              ),
               modifier = Modifier.testTag("undo_button"),
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Undo,
                 contentDescription = stringResource(R.string.action_undo),
+                tint = if (undoEnabled) topBarIconColor else topBarIconDisabledColor,
                 modifier = Modifier.size(21.dp),
               )
             }
 
+            val redoEnabled = if (uiState.isTextMode) uiState.canRedoText else uiState.canRedo
             IconButton(
               onClick = { if (uiState.isTextMode) viewModel.redoText() else viewModel.redo() },
-              enabled = if (uiState.isTextMode) uiState.canRedoText else uiState.canRedo,
+              enabled = redoEnabled,
+              colors = IconButtonDefaults.iconButtonColors(
+                contentColor = topBarIconColor,
+                disabledContentColor = topBarIconDisabledColor,
+              ),
               modifier = Modifier.testTag("redo_button"),
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Redo,
                 contentDescription = stringResource(R.string.action_redo),
+                tint = if (redoEnabled) topBarIconColor else topBarIconDisabledColor,
                 modifier = Modifier.size(21.dp),
               )
             }
@@ -418,11 +615,16 @@ fun DrawingCanvasScreen(
           Box {
             IconButton(
               onClick = { showOverflowMenu = true },
+              colors = IconButtonDefaults.iconButtonColors(
+                contentColor = topBarIconColor,
+                disabledContentColor = topBarIconDisabledColor,
+              ),
               modifier = Modifier.testTag("canvas_menu_button"),
             ) {
               Icon(
                 imageVector = Icons.Outlined.MoreVert,
                 contentDescription = stringResource(R.string.action_more_options),
+                tint = topBarIconColor,
               )
             }
 
@@ -636,6 +838,39 @@ fun DrawingCanvasScreen(
 
               HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
+              val isNoteLocked = metadataBundle.note?.isLocked == true
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = stringResource(
+                      if (isNoteLocked) R.string.vault_unhide_restore
+                      else R.string.vault_lock_and_hide
+                    )
+                  )
+                },
+                leadingIcon = {
+                  Icon(
+                    imageVector = if (isNoteLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                onClick = {
+                  showOverflowMenu = false
+                  val newLocked = !isNoteLocked
+                  viewModel.updateNoteLocked(newLocked)
+                  scope.launch {
+                    snackbarHostState.showSnackbar(
+                      context.getString(
+                        if (newLocked) R.string.vault_moved_snackbar
+                        else R.string.vault_restored_snackbar
+                      )
+                    )
+                  }
+                },
+                modifier = Modifier.testTag("lock_hide_note_menu_item"),
+              )
+
               DropdownMenuItem(
                 text = {
                   Text(
@@ -651,7 +886,14 @@ fun DrawingCanvasScreen(
                     modifier = Modifier.size(18.dp),
                   )
                 },
-                enabled = uiState.isEditing && uiState.strokes.isNotEmpty(),
+                enabled =
+                  uiState.isEditing &&
+                    (uiState.strokes.isNotEmpty() ||
+                      uiState.textBoxes.isNotEmpty() ||
+                      uiState.canvasImages.isNotEmpty() ||
+                      uiState.shapes.isNotEmpty() ||
+                      uiState.tables.isNotEmpty() ||
+                      uiState.videos.isNotEmpty()),
                 onClick = {
                   showOverflowMenu = false
                   showClearConfirm = true
@@ -945,7 +1187,7 @@ fun DrawingCanvasScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Icon(
-              imageVector = Icons.Outlined.Layers,
+              imageVector = Icons.Outlined.Label,
               contentDescription = null,
               tint = MaterialTheme.colorScheme.onSecondaryContainer,
               modifier = Modifier.size(15.dp),
@@ -954,6 +1196,39 @@ fun DrawingCanvasScreen(
               text = "Drag to add Recall Tape • Tap to reveal • Long-press to delete",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+          }
+        }
+      }
+      // Text Box placement banner
+      AnimatedVisibility(
+        visible = !uiState.isTextMode && uiState.isEditing && uiState.isTextBoxMode,
+        enter = fadeIn(),
+        exit = fadeOut(),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.94f) else MaterialTheme.colorScheme.primaryContainer,
+          border = BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(listOf(Color(0xFF22D3EE).copy(alpha = 0.6f), Color(0xFF8B5CF6).copy(alpha = 0.6f))),
+          ),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Title,
+              contentDescription = null,
+              tint = if (visuals.isDark) Color(0xFF67E8F9) else MaterialTheme.colorScheme.onPrimaryContainer,
+              modifier = Modifier.size(15.dp),
+            )
+            Text(
+              text = "Tap anywhere on canvas to place a Text Box",
+              style = MaterialTheme.typography.labelSmall,
+              color = if (visuals.isDark) Color(0xFFF1F5F9) else MaterialTheme.colorScheme.onPrimaryContainer,
             )
           }
         }
@@ -1012,6 +1287,17 @@ fun DrawingCanvasScreen(
         brushSize = uiState.brushSize,
         isEraserMode = uiState.isEraserMode,
         isTapeMode = uiState.isTapeMode,
+        isTextBoxMode = uiState.isTextBoxMode,
+        isShapeMode = uiState.isShapeMode,
+        selectedShapeKind = uiState.selectedShapeKind,
+        shapeColorHex = uiState.shapeColorHex,
+        shapeStrokeWidthDp = uiState.shapeStrokeWidthDp,
+        shapeFilled = uiState.shapeFilled,
+        isRulerActive = uiState.isRulerActive,
+        isLassoMode = uiState.isLassoMode,
+        isPointerMode = uiState.isPointerMode,
+        laserColorHex = uiState.laserColorHex,
+        layerCount = uiState.layers.size,
         selectedTapeColorHex = uiState.selectedTapeColorHex,
         customFavoriteColors = customColors,
         onSelectTool = viewModel::selectTool,
@@ -1021,6 +1307,24 @@ fun DrawingCanvasScreen(
         onBrushSizeChange = viewModel::updateBrushSize,
         onToggleEraser = viewModel::toggleEraserMode,
         onToggleTapeMode = viewModel::toggleTapeMode,
+        onToggleTextBoxMode = viewModel::toggleTextBoxMode,
+        onToggleShapeMode = viewModel::toggleShapeMode,
+        onSelectShapeKind = viewModel::selectShapeKind,
+        onSelectShapeColor = viewModel::selectShapeColor,
+        onShapeWidthChange = viewModel::setShapeStrokeWidth,
+        onToggleShapeFilled = viewModel::toggleShapeFilled,
+        onToggleRuler = viewModel::toggleRuler,
+        onToggleLassoMode = viewModel::toggleLassoMode,
+        onOpenTablePicker = viewModel::openTablePicker,
+        onOpenVideoPicker = {
+          canvasVideoPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+          )
+        },
+        onTogglePointerMode = viewModel::togglePointerMode,
+        onSelectLaserColor = viewModel::selectLaserColor,
+        onOpenImagePicker = viewModel::openImageSourceSheet,
+        onOpenLayersPanel = viewModel::openLayersPanel,
         onSelectTapeColor = viewModel::selectTapeColor,
         modifier =
           Modifier
@@ -1032,6 +1336,67 @@ fun DrawingCanvasScreen(
 
     Spacer(modifier = Modifier.size(0.dp))
   }
+  }
+
+  // Table Size Picker Sheet
+  if (uiState.isTablePickerOpen) {
+    TableSizePickerSheet(
+      onInsertTable = viewModel::insertTable,
+      onDismiss = viewModel::closeTablePicker,
+    )
+  }
+
+  // Glassmorphic Video Playback Dialog
+  val videoToPlay = uiState.activeVideoToPlay
+  if (videoToPlay != null) {
+    CanvasVideoPlayerDialog(
+      video = videoToPlay,
+      onDismiss = viewModel::dismissVideoPlayer,
+    )
+  }
+
+  // Glassmorphic Layers Panel Sheet
+  if (uiState.isLayersPanelOpen) {
+    LayersPanelSheet(
+      layers = uiState.layers,
+      activeLayerId = uiState.activeLayerId,
+      onSelectLayer = viewModel::selectLayer,
+      onToggleVisible = viewModel::toggleLayerVisible,
+      onToggleLocked = viewModel::toggleLayerLocked,
+      onOpacityChange = viewModel::setLayerOpacity,
+      onMoveLayerUp = viewModel::moveLayerUp,
+      onMoveLayerDown = viewModel::moveLayerDown,
+      onAddLayer = viewModel::addCustomLayer,
+      onDeleteLayer = viewModel::deleteCustomLayer,
+      onDismiss = viewModel::closeLayersPanel,
+    )
+  }
+
+  // Canvas Image Source Chooser (Gallery / Camera)
+  if (uiState.isImageSourceSheetOpen) {
+    CanvasImageSourceSheet(
+      onPickGallery = {
+        viewModel.closeImageSourceSheet()
+        canvasImagePickerLauncher.launch(
+          PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+      },
+      onTakePhoto = {
+        viewModel.closeImageSourceSheet()
+        runCatching {
+          val dir = NoteImageHelper.getNoteImagesDir(context)
+          val file = File(dir, "img_cam_${UUID.randomUUID()}.jpg")
+          pendingCameraFile = file
+          val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+          canvasCameraLauncher.launch(uri)
+        }.onFailure {
+          pendingCameraFile?.delete()
+          pendingCameraFile = null
+          scope.launch { snackbarHostState.showSnackbar("Camera is not available on this device.") }
+        }
+      },
+      onDismiss = viewModel::closeImageSourceSheet,
+    )
   }
 
   // Clear Page Confirmation Dialog
@@ -1217,3 +1582,13 @@ fun DrawingCanvasScreen(
     )
   }
 }
+
+private fun Context.findActivity(): Activity? {
+  var current: Context? = this
+  while (current is ContextWrapper) {
+    if (current is Activity) return current
+    current = current.baseContext
+  }
+  return null
+}
+

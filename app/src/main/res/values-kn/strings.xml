@@ -5,13 +5,13 @@
     <string name="nav_ai_chat">AI ಚಾಟ್</string>
     <string name="nav_settings">ಸೆಟ್ಟಿಂಗ್‌ಗಳು</string>
     <string name="home_subtitle">ಡಿಜಿಟಲ್ ನೋಟ್‌ಬುಕ್</string>
-    <string name="home_search_hint">ಟಿಪ್ಪಣಿಗಳು, ವರ್ಗಗಳು, AI ಹುಡುಕಿ…</string>
+    <string name="home_search_hint">ಟಿಪ್ಪಣಿಗಳು, ವಿಭಾಗಗಳು, AI ಹುಡುಕಿ…</string>
     <string name="home_pinned_section">ಪಿನ್ ಮಾಡಲಾದವು</string>
-    <string name="home_categories_section">ವರ್ಗಗಳು ಮತ್ತು ನೋಟ್‌ಬುಕ್‌ಗಳು</string>
-    <string name="home_uncategorized_section">ವರ್ಗೀಕರಿಸದವು</string>
+    <string name="home_categories_section">ವಿಭಾಗಗಳು ಮತ್ತು ನೋಟ್‌ಬುಕ್‌ಗಳು</string>
+    <string name="home_uncategorized_section">ವಿಭಾಗವಿಲ್ಲದವು</string>
     <string name="filter_all">ಎಲ್ಲಾ</string>
     <string name="filter_notes">ಟಿಪ್ಪಣಿಗಳು</string>
-    <string name="filter_categories">ವರ್ಗಗಳು</string>
+    <string name="filter_categories">ವಿಭಾಗಗಳು</string>
     <string name="filter_tags">ಟ್ಯಾಗ್‌ಗಳು</string>
     <string name="filter_pinned">ಪಿನ್</string>
     <string name="ai_chat_title">ನನ್ನ ನೋಟ್‌ಬುಕ್‌ಗೆ ಕೇಳಿ</string>
@@ -56,4 +56,10 @@
     <string name="mode_text_checklist">ಪಠ್ಯ ಮತ್ತು ಪಟ್ಟಿ</string>
     <string name="sticky_board_title">ಸ್ಟಿಕಿ ನೋಟ್ಸ್</string>
     <string name="voice_note_action">ಧ್ವನಿ ಟಿಪ್ಪಣಿ</string>
+    <string name="section_add_subsection">ಉಪವಿಭಾಗ ಸೇರಿಸಿ</string>
+    <string name="vault_lock_and_hide">ಲಾಕ್ ಮತ್ತು ಮರೆಮಾಡಿ</string>
+    <string name="vault_unhide_restore">ಮತ್ತೆ ತೋರಿಸಿ / ಮರುಸ್ಥಾಪಿಸಿ</string>
+    <string name="vault_open_action">ವಾಲ್ಟ್ ತೆರೆಯಿರಿ</string>
+    <string name="vault_moved_snackbar">ಸೀಕ್ರೆಟ್ ವಾಲ್ಟ್‌ಗೆ ಸರಿಸಲಾಗಿದೆ</string>
+    <string name="vault_restored_snackbar">ಸೀಕ್ರೆಟ್ ವಾಲ್ಟ್‌ನಿಂದ ಹಿಂಪಡೆಯಲಾಗಿದೆ</string>
 </resources>

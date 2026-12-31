@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI रायज्लाय</string>
     <string name="nav_settings">सेटिंस</string>
     <string name="home_subtitle">डिजिटल नोटबुक</string>
-    <string name="home_search_hint">नोट्स, फोल्डार, AI नागिर…</string>
+    <string name="home_search_hint">नोट्स, खोन्दो, AI नागिर…</string>
     <string name="filter_all">गासैबो</string>
     <string name="filter_notes">नोट्स</string>
-    <string name="filter_categories">फोल्डार</string>
+    <string name="filter_categories">खोन्दो</string>
     <string name="filter_tags">टेग</string>
     <string name="filter_pinned">पिन</string>
     <string name="ai_chat_title">आंनि नोटबुकखौ सों</string>
@@ -44,4 +44,10 @@
     <string name="editor_done">जोबबाय</string>
     <string name="editor_empty_read_hint">बे नोटआव जेबो लिरनाय गैया। लिरनो सुजुआव थु।</string>
     <string name="editor_read_only_ink_hint">नायनाय मड • जुम खालामनो पिन्च खालाम, आकिनो सुजुआव थु</string>
+    <string name="section_add_subsection">दालाय खोन्दो दाजाब</string>
+    <string name="vault_lock_and_hide">लक आर दोनखो</string>
+    <string name="vault_unhide_restore">फिन दिन्थि</string>
+    <string name="vault_open_action">भल्ट खुलि</string>
+    <string name="vault_moved_snackbar">गोथार भल्टआव दोनबाय</string>
+    <string name="vault_restored_snackbar">गोथार भल्टनिफ्राय लाबोफिनबाय</string>
 </resources>

@@ -110,6 +110,7 @@ data class NotePageEntity(
   @ColumnInfo(name = "brush_meta_json") val brushMetaJson: String,
   @ColumnInfo(name = "background_pdf_page") val backgroundPdfPage: Int? = null,
   @ColumnInfo(name = "ai_summary") val aiSummary: String = "",
+  @ColumnInfo(name = "canvas_meta_json") val canvasMetaJson: String = "",
   @ColumnInfo(name = "updated_at") val updatedAt: Long,
 ) {
   override fun equals(other: Any?): Boolean {
@@ -122,6 +123,7 @@ data class NotePageEntity(
       brushMetaJson == other.brushMetaJson &&
       backgroundPdfPage == other.backgroundPdfPage &&
       aiSummary == other.aiSummary &&
+      canvasMetaJson == other.canvasMetaJson &&
       updatedAt == other.updatedAt
   }
 
@@ -133,6 +135,7 @@ data class NotePageEntity(
     result = 31 * result + brushMetaJson.hashCode()
     result = 31 * result + (backgroundPdfPage ?: 0)
     result = 31 * result + aiSummary.hashCode()
+    result = 31 * result + canvasMetaJson.hashCode()
     result = 31 * result + updatedAt.hashCode()
     return result
   }
@@ -322,6 +325,7 @@ data class StickyNoteEntity(
   @ColumnInfo(name = "is_trashed") val isTrashed: Boolean = false,
   @ColumnInfo(name = "trashed_at") val trashedAt: Long? = null,
   @ColumnInfo(name = "is_widget_pinned") val isWidgetPinned: Boolean = false,
+  @ColumnInfo(name = "is_locked") val isLocked: Boolean = false,
   @ColumnInfo(name = "created_at") val createdAt: Long,
   @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )

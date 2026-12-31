@@ -120,11 +120,13 @@ fun HomeDashboardScreen(
   onOpenNoteMetadata: (NoteItem) -> Unit,
   onRequestDeleteNote: (NoteItem) -> Unit,
   onToggleNotePin: (NoteItem) -> Unit,
+  onLockHideNote: (NoteItem) -> Unit = {},
   onRequestCreateSubcategory: (parentId: Long) -> Unit,
   onRequestEditCategory: (CategoryItem) -> Unit,
   onRequestMoveCategory: (CategoryItem) -> Unit,
   onRequestDeleteCategory: (CategoryItem) -> Unit,
   onToggleCategoryPin: (CategoryItem) -> Unit,
+  onLockHideCategory: (CategoryItem) -> Unit = {},
   onReorderPinned: (PinnedEntry, Int) -> Unit,
   onQuickInkSketch: () -> Unit,
   onQuickAiNote: () -> Unit,
@@ -511,6 +513,7 @@ fun HomeDashboardScreen(
                 onOpen = { onOpenNote(note.id) },
                 onOpenMetadata = { onOpenNoteMetadata(note) },
                 onTogglePin = { onToggleNotePin(note) },
+                onLockHide = { onLockHideNote(note) },
                 onDelete = { onRequestDeleteNote(note) },
               )
             }
@@ -584,7 +587,7 @@ fun HomeDashboardScreen(
                   tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                  text = "Tap + to create nested folders like Study → Physics → Formulas.",
+                  text = "Tap + to create nested sections like Study → Physics → Formulas.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -603,6 +606,7 @@ fun HomeDashboardScreen(
               onEditCategory = onRequestEditCategory,
               onMoveCategory = onRequestMoveCategory,
               onTogglePin = onToggleCategoryPin,
+              onLockHideCategory = onLockHideCategory,
               onDeleteCategory = onRequestDeleteCategory,
             )
           }
@@ -636,6 +640,7 @@ fun HomeDashboardScreen(
               onOpen = { onOpenNote(note.id) },
               onOpenMetadata = { onOpenNoteMetadata(note) },
               onTogglePin = { onToggleNotePin(note) },
+              onLockHide = { onLockHideNote(note) },
               onDelete = { onRequestDeleteNote(note) },
             )
           }
@@ -951,6 +956,7 @@ private fun CategoryTreeBranch(
   onEditCategory: (CategoryItem) -> Unit,
   onMoveCategory: (CategoryItem) -> Unit,
   onTogglePin: (CategoryItem) -> Unit,
+  onLockHideCategory: (CategoryItem) -> Unit,
   onDeleteCategory: (CategoryItem) -> Unit,
 ) {
   val isExpanded = node.category.id in expandedIds
@@ -1060,7 +1066,7 @@ private fun CategoryTreeBranch(
           ) {
             Icon(
               imageVector = Icons.Outlined.MoreVert,
-              contentDescription = "Folder options",
+              contentDescription = "Section options",
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(20.dp),
             )
@@ -1068,7 +1074,7 @@ private fun CategoryTreeBranch(
 
           DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
             DropdownMenuItem(
-              text = { Text("Add Subfolder") },
+              text = { Text(stringResource(R.string.section_add_subsection)) },
               leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp)) },
               onClick = {
                 showMenu = false
@@ -1098,6 +1104,15 @@ private fun CategoryTreeBranch(
                 showMenu = false
                 onMoveCategory(node.category)
               },
+            )
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.vault_lock_and_hide)) },
+              leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+              onClick = {
+                showMenu = false
+                onLockHideCategory(node.category)
+              },
+              modifier = Modifier.testTag("lock_hide_section_${node.category.id}"),
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
             DropdownMenuItem(
@@ -1135,6 +1150,7 @@ private fun CategoryTreeBranch(
               onEditCategory = onEditCategory,
               onMoveCategory = onMoveCategory,
               onTogglePin = onTogglePin,
+              onLockHideCategory = onLockHideCategory,
               onDeleteCategory = onDeleteCategory,
             )
           }
@@ -1225,6 +1241,7 @@ fun CompactNoteRow(
   onOpen: () -> Unit,
   onOpenMetadata: () -> Unit,
   onTogglePin: () -> Unit,
+  onLockHide: () -> Unit = {},
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -1371,6 +1388,14 @@ fun CompactNoteRow(
             onClick = {
               showMenu = false
               onTogglePin()
+            },
+          )
+          DropdownMenuItem(
+            text = { Text(stringResource(R.string.vault_lock_and_hide)) },
+            leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = {
+              showMenu = false
+              onLockHide()
             },
           )
           HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))

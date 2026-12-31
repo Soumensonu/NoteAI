@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -97,6 +98,7 @@ fun SettingsScreen(
   defaultPaperTemplate: PaperTemplate,
   noteCount: Int,
   trashCount: Int = 0,
+  vaultItemCount: Int = 0,
   categories: List<CategoryItem>,
   tags: List<TagItem>,
   linkCount: Int,
@@ -129,6 +131,7 @@ fun SettingsScreen(
   onAppLanguageChange: (AppLanguage) -> Unit,
   onDefaultTemplateChange: (PaperTemplate) -> Unit,
   onOpenRecycleBin: () -> Unit = {},
+  onOpenSecretVault: () -> Unit = {},
   onCreateCategory: () -> Unit,
   onEditCategory: (CategoryItem) -> Unit,
   onDeleteCategory: (CategoryItem) -> Unit,
@@ -294,10 +297,23 @@ fun SettingsScreen(
               )
             }
 
+            item(key = "tile_vault") {
+              SettingsHubTile(
+                title = stringResource(R.string.settings_vault_title),
+                subtitle =
+                  if (vaultItemCount > 0) stringResource(R.string.vault_hub_subtitle_count, vaultItemCount)
+                  else stringResource(R.string.vault_hub_subtitle_empty),
+                icon = Icons.Outlined.Shield,
+                accentColor = Color(0xFF0EA5E9),
+                testTag = "settings_hub_vault",
+                onClick = onOpenSecretVault,
+              )
+            }
+
             item(key = "tile_org") {
               SettingsHubTile(
                 title = stringResource(R.string.settings_organization_title),
-                subtitle = "${categories.size} folders • ${tags.size} tags",
+                subtitle = "${categories.size} sections • ${tags.size} tags",
                 icon = Icons.Outlined.FolderCopy,
                 accentColor = Color(0xFF00838F),
                 testTag = "settings_hub_organization",
@@ -397,7 +413,9 @@ fun SettingsScreen(
         SettingsPage.SECURITY ->
           SecuritySubScreen(
             securitySettings = securitySettings,
+            vaultItemCount = vaultItemCount,
             deviceSupportsBiometric = deviceSupportsBiometric,
+            onOpenSecretVault = onOpenSecretVault,
             onToggleLock = { enable ->
               if (enable) {
                 if (securitySettings.hasPin) onSetAppLockEnabled(true)
@@ -509,7 +527,7 @@ fun SettingsScreen(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Backup created: $exportedLabel. Restoring replaces current local notes and folders.",
+            text = "Backup created: $exportedLabel. Restoring replaces current local notes and sections.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -520,7 +538,7 @@ fun SettingsScreen(
           ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text("${preview.noteCount} notes • ${preview.pageCount} pages", style = MaterialTheme.typography.labelMedium)
-              Text("${preview.categoryCount} folders • ${preview.tagCount} tags", style = MaterialTheme.typography.labelMedium)
+              Text("${preview.categoryCount} sections • ${preview.tagCount} tags", style = MaterialTheme.typography.labelMedium)
               Text("${preview.tapeCount} recall tapes • ${preview.audioCount} audio clips", style = MaterialTheme.typography.labelMedium)
               Text("${preview.messageCount} AI chat messages", style = MaterialTheme.typography.labelMedium)
             }
@@ -566,7 +584,7 @@ fun SettingsScreen(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Cloud backup saved: $exportedLabel. Restoring replaces your current local notes and folders.",
+            text = "Cloud backup saved: $exportedLabel. Restoring replaces your current local notes and sections.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -577,7 +595,7 @@ fun SettingsScreen(
           ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text("${preview.noteCount} notes • ${preview.pageCount} pages", style = MaterialTheme.typography.labelMedium)
-              Text("${preview.categoryCount} folders • ${preview.tagCount} tags", style = MaterialTheme.typography.labelMedium)
+              Text("${preview.categoryCount} sections • ${preview.tagCount} tags", style = MaterialTheme.typography.labelMedium)
               Text("${preview.tapeCount} recall tapes • ${preview.audioCount} audio clips", style = MaterialTheme.typography.labelMedium)
               Text("${preview.messageCount} AI chat messages", style = MaterialTheme.typography.labelMedium)
             }

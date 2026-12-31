@@ -66,6 +66,12 @@ import kotlinx.coroutines.withContext
 data class WorkspaceUiState(
   val notes: List<NoteItem> = emptyList(),
   val stickyNotes: List<StickyNoteItem> = emptyList(),
+  val allNotes: List<NoteItem> = emptyList(),
+  val allCategories: List<CategoryItem> = emptyList(),
+  val allStickyNotes: List<StickyNoteItem> = emptyList(),
+  val vaultNotes: List<NoteItem> = emptyList(),
+  val vaultCategories: List<CategoryItem> = emptyList(),
+  val vaultStickyNotes: List<StickyNoteItem> = emptyList(),
   val trashedNotes: List<NoteItem> = emptyList(),
   val trashedStickyNotes: List<StickyNoteItem> = emptyList(),
   val categories: List<CategoryItem> = emptyList(),
@@ -87,6 +93,7 @@ data class WorkspaceUiState(
   val isLoaded: Boolean = false,
 ) {
   val trashCount: Int get() = trashedNotes.size + trashedStickyNotes.size
+  val vaultItemCount: Int get() = vaultCategories.size + vaultNotes.size + vaultStickyNotes.size
   val filteredNotes: List<NoteItem>
     get() {
       val q = searchQuery.trim().lowercase()
@@ -279,14 +286,35 @@ class WorkspaceViewModel(
         Quadruple(stickies, trashedNotes, trashedStickies, customTags)
       },
     ) { data, controls, appearance, extra ->
-      val (notes, categories, tags, links) = data
+      val (rawNotes, rawCategories, tags, links) = data
       val (query, filter, theme, defaultTemplate) = controls
       val (preset, font, langCode, textScale) = appearance
-      val (stickies, trashedNotes, trashedStickies, customTags) = extra
+      val (rawStickies, trashedNotes, trashedStickies, customTags) = extra
 
-      val tree = CategoryHierarchyHelper.buildTree(categories, notes)
-      val validCategoryIds = categories.map { it.id }.toSet()
-      val uncategorized = notes.filter { it.categoryId == null || it.categoryId !in validCategoryIds }
+      // Compute all hidden/locked Section IDs (including all nested subsections)
+      val hiddenCategoryIds = mutableSetOf<Long>()
+      rawCategories.filter { it.isLocked }.forEach { lockedCat ->
+        hiddenCategoryIds.addAll(
+          CategoryHierarchyHelper.collectSelfAndDescendantIds(lockedCat.id, rawCategories)
+        )
+      }
+
+      val visibleCategories = rawCategories.filter { it.id !in hiddenCategoryIds }
+      val vaultCategories = rawCategories.filter { it.id in hiddenCategoryIds }
+
+      val visibleNotes = rawNotes.filter { !it.isLocked && (it.categoryId == null || it.categoryId !in hiddenCategoryIds) }
+      val vaultNotes = rawNotes.filter { it.isLocked || (it.categoryId != null && it.categoryId in hiddenCategoryIds) }
+
+      val visibleStickies = rawStickies.filter { !it.isLocked }
+      val vaultStickies = rawStickies.filter { it.isLocked }
+
+      // Filter internal links so hidden notes never surface in visible workspaces
+      val visibleNoteIds = visibleNotes.map { it.id }.toSet()
+      val visibleLinks = links.filter { it.sourceNoteId in visibleNoteIds && it.targetNoteId in visibleNoteIds }
+
+      val tree = CategoryHierarchyHelper.buildTree(visibleCategories, visibleNotes)
+      val validCategoryIds = visibleCategories.map { it.id }.toSet()
+      val uncategorized = visibleNotes.filter { it.categoryId == null || it.categoryId !in validCategoryIds }
 
       val totalCountByCatId = mutableMapOf<Long, Int>()
       fun indexCounts(node: CategoryTreeNode) {
@@ -296,26 +324,32 @@ class WorkspaceViewModel(
       tree.forEach(::indexCounts)
 
       val pinnedCats =
-        categories
+        visibleCategories
           .filter { it.isPinned }
           .map { cat ->
             PinnedEntry.CategoryEntry(cat, totalCountByCatId[cat.id] ?: 0)
           }
-      val pinnedNotes = notes.filter { it.isPinned }.map { PinnedEntry.NoteEntry(it) }
+      val pinnedNotes = visibleNotes.filter { it.isPinned }.map { PinnedEntry.NoteEntry(it) }
       val combinedPinned =
         (pinnedCats + pinnedNotes).sortedWith(
           compareBy<PinnedEntry> { it.pinOrder }.thenBy { it.title.lowercase() }
         )
 
       WorkspaceUiState(
-        notes = notes,
-        stickyNotes = stickies,
+        notes = visibleNotes,
+        stickyNotes = visibleStickies,
+        allNotes = rawNotes,
+        allCategories = rawCategories,
+        allStickyNotes = rawStickies,
+        vaultNotes = vaultNotes,
+        vaultCategories = vaultCategories,
+        vaultStickyNotes = vaultStickies,
         trashedNotes = trashedNotes,
         trashedStickyNotes = trashedStickies,
-        categories = categories,
+        categories = visibleCategories,
         tags = tags,
         customTags = customTags,
-        allLinks = links,
+        allLinks = visibleLinks,
         categoryTree = tree,
         uncategorizedNotes = uncategorized,
         pinnedEntries = combinedPinned,
@@ -441,11 +475,32 @@ class WorkspaceViewModel(
   }
 
   fun updateNoteLocked(noteId: String, isLocked: Boolean) {
+    if (isLocked && _chatContextNoteId.value == noteId) {
+      _chatContextNoteId.value = null
+    }
     viewModelScope.launch { noteRepository.updateNoteLocked(noteId, isLocked) }
   }
 
   fun updateCategoryLocked(categoryId: Long, isLocked: Boolean) {
+    if (isLocked) {
+      val currentChatNoteId = _chatContextNoteId.value
+      if (currentChatNoteId != null) {
+        val allCats = uiState.value.allCategories
+        val hiddenIds = CategoryHierarchyHelper.collectSelfAndDescendantIds(categoryId, allCats)
+        val noteCatId = uiState.value.allNotes.firstOrNull { it.id == currentChatNoteId }?.categoryId
+        if (noteCatId != null && noteCatId in hiddenIds) {
+          _chatContextNoteId.value = null
+        }
+      }
+    }
     viewModelScope.launch { noteRepository.updateCategoryLocked(categoryId, isLocked) }
+  }
+
+  fun toggleStickyLocked(id: String, isLocked: Boolean) {
+    viewModelScope.launch {
+      noteRepository.updateStickyLocked(id, isLocked)
+      onStickyNotesChanged()
+    }
   }
 
   fun emptyAllTrash() {
@@ -1034,7 +1089,7 @@ class WorkspaceViewModel(
             strokeCount = if (targetNote != null) 0 else state.notes.size,
             templateName =
               targetNote?.template?.displayName
-                ?: "${state.categories.size} folders • ${state.tags.size} tags",
+                ?: "${state.categories.size} sections • ${state.tags.size} tags",
             existingOcrText = targetNote?.ocrText.orEmpty(),
             notebookGroundingContext = groundingContext,
             conversationHistory = historySnapshot,
@@ -1070,7 +1125,7 @@ class WorkspaceViewModel(
     }
 
     if (selectedNote == null) {
-      sb.append("Workspace overview: ${state.notes.size} notes, ${state.categories.size} folders, ${state.tags.size} tags.\n\n")
+      sb.append("Workspace overview: ${state.notes.size} notes, ${state.categories.size} sections, ${state.tags.size} tags.\n\n")
     }
 
     for (note in notesToInclude) {
@@ -1081,14 +1136,14 @@ class WorkspaceViewModel(
           CategoryHierarchyHelper.breadcrumbPath(catId, state.categories)
             .joinToString(" › ") { it.name }
             .ifBlank { null }
-        } ?: "No Folder"
+        } ?: "No Section"
       val tagList = note.tags.joinToString(", ") { "#${it.name}" }.ifBlank { "None" }
       val aiSummary = noteRepository.getPageAiSummary(note.id, pageIndex = 0).trim()
       val ocrText = note.ocrText.trim()
 
       val block = buildString {
         append("--- Note: \"${note.title}\" ---\n")
-        append("Folder: $categoryPath | Tags: $tagList | Template: ${note.template.displayName}\n")
+        append("Section: $categoryPath | Tags: $tagList | Template: ${note.template.displayName}\n")
         if (aiSummary.isNotBlank()) {
           val maxSummary = if (selectedNote != null) 4_000 else 900
           append("AI Summary:\n${aiSummary.take(maxSummary)}\n")

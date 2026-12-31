@@ -192,7 +192,7 @@ fun AiChatScreen(
             Text(
               text =
                 if (selectedNote != null) "Focused on \"${selectedNote.title}\""
-                else "${notes.size} notes • $categoryCount folders • $activeModelName",
+                else "${notes.size} notes • $categoryCount sections • $activeModelName",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
@@ -439,7 +439,7 @@ fun AiChatScreen(
                 )
                 Text(
                   text =
-                    "Get grounded answers, summaries, and action items drawn from your note titles, folders, tags, and handwriting text. Chats stay privately on this device.",
+                    "Get grounded answers, summaries, and action items drawn from your note titles, sections, tags, and handwriting text. Chats stay privately on this device.",
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

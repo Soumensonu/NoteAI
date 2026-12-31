@@ -5,10 +5,10 @@
     <string name="nav_ai_chat">AI ৱারী</string>
     <string name="nav_settings">সেটিংস</string>
     <string name="home_subtitle">ডিজিটাল নোটবুক</string>
-    <string name="home_search_hint">নোট, ফোল্ডার, AI থিবা…</string>
+    <string name="home_search_hint">নোট, সেক্সন, AI থিবা…</string>
     <string name="filter_all">পুম্নমক</string>
     <string name="filter_notes">নোট</string>
-    <string name="filter_categories">ফোল্ডার</string>
+    <string name="filter_categories">সেক্সন</string>
     <string name="filter_tags">টেগ</string>
     <string name="filter_pinned">পিন</string>
     <string name="ai_chat_title">ঐগী নোটবুক্তা হংবা</string>
@@ -44,4 +44,10 @@
     <string name="editor_done">লোইরে</string>
     <string name="editor_empty_read_hint">নোট অসিদা ইবা য়াওদ্রি। ইন্নবা শেমদোকপা নম্বিয়ু।</string>
     <string name="editor_read_only_ink_hint">য়েংনবা মোড • জুম তৌনবা পিঞ্চ তৌবিয়ু, য়েক্নবা শেমদোকপা নম্বিয়ু</string>
+    <string name="section_add_subsection">সব-সেক্সন হাপচিনবা</string>
+    <string name="vault_lock_and_hide">লোক তৌবা অমসুং লোনবা</string>
+    <string name="vault_unhide_restore">অমুক উৎপা</string>
+    <string name="vault_open_action">ভল্ট হাংবা</string>
+    <string name="vault_moved_snackbar">সিক্রেট ভল্টদা হোংদোকখ্রে</string>
+    <string name="vault_restored_snackbar">সিক্রেট ভল্টদগী লৌথোকখ্রে</string>
 </resources>
