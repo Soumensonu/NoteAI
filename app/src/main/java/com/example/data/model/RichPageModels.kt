@@ -98,6 +98,11 @@ enum class RichBlockType(val label: String) {
   VIDEO("Video"),
   AUDIO("Audio Note"),
   PDF("PDF File"),
+  CARD_GRID("Card Grid / Bento"),
+  STYLED_BOX("Styled Box / Callout"),
+  MATRIX_2X2("2×2 Matrix"),
+  STEP_FLOW("Step Flow"),
+  MIND_MAP("Mind Map / Flowchart"),
 }
 
 @Serializable
@@ -180,6 +185,144 @@ data class RichMcqData(
 }
 
 @Serializable
+enum class VisualBoxBorderStyle(val label: String) {
+  SOLID("Solid"),
+  DASHED("Dashed"),
+  GRADIENT("Gradient"),
+  ELEVATED_3D("3D Elevated"),
+}
+
+@Serializable
+enum class VisualGradientPreset(
+  val label: String,
+  val startHex: String,
+  val endHex: String,
+  val accentHex: String,
+  val darkBgHex: String,
+  val lightBgHex: String,
+  val isDarkFill: Boolean = false,
+) {
+  CYAN_VIOLET("Cyan–Violet", "#06B6D4", "#8B5CF6", "#22D3EE", "#0C223A", "#ECFEFF"),
+  AMBER_ORANGE("Amber–Orange", "#F59E0B", "#EA580C", "#F59E0B", "#2B1B0B", "#FFFBEB"),
+  EMERALD_TEAL("Emerald–Teal", "#10B981", "#0D9488", "#10B981", "#0A2622", "#ECFDF5"),
+  ROSE_PURPLE("Rose–Purple", "#F43F5E", "#9333EA", "#FB7185", "#2A1228", "#FFF1F2"),
+  DARK_SLATE("Dark Slate", "#334155", "#0F172A", "#64748B", "#1E293B", "#E2E8F0", isDarkFill = true),
+}
+
+@Serializable
+data class RichBentoCard(
+  val id: String = UUID.randomUUID().toString(),
+  val emoji: String = "💡",
+  val badge: String = "STEP 1",
+  val title: String = "",
+  val body: String = "",
+  val accentHex: String = "#0EA5E9",
+)
+
+@Serializable
+data class RichCardGridData(
+  val columns: Int = 2,
+  val cards: List<RichBentoCard> = defaultCards(),
+) {
+  fun normalizedColumns(): Int = columns.coerceIn(1, 3)
+
+  companion object {
+    fun defaultCards(): List<RichBentoCard> = listOf(
+      RichBentoCard(
+        emoji = "🚀",
+        badge = "STEP 1",
+        title = "Key Concept",
+        body = "Add a short summary or bullet points.",
+        accentHex = "#0EA5E9",
+      ),
+      RichBentoCard(
+        emoji = "🗓️",
+        badge = "MONTH 1",
+        title = "Core Milestone",
+        body = "Track goals, deadlines, or study targets.",
+        accentHex = "#8B5CF6",
+      ),
+      RichBentoCard(
+        emoji = "📌",
+        badge = "KEY RULE",
+        title = "Remember This",
+        body = "Highlight the most important takeaway.",
+        accentHex = "#10B981",
+      ),
+    )
+  }
+}
+
+@Serializable
+data class RichStyledBoxData(
+  val emoji: String = "✨",
+  val title: String = "Key Highlight",
+  val body: String = "Use this box for formulas, key rules, or summaries.",
+  val borderStyle: VisualBoxBorderStyle = VisualBoxBorderStyle.GRADIENT,
+  val gradientPreset: VisualGradientPreset = VisualGradientPreset.CYAN_VIOLET,
+  val cornerRadiusDp: Float = 18f,
+  val depth3dEnabled: Boolean = false,
+)
+
+@Serializable
+data class RichMatrixQuadrant(
+  val id: String = UUID.randomUUID().toString(),
+  val label: String = "DO",
+  val body: String = "",
+  val accentHex: String = "#10B981",
+)
+
+@Serializable
+data class RichMatrixData(
+  val title: String = "Eisenhower Matrix",
+  val quadrants: List<RichMatrixQuadrant> = defaultQuadrants(),
+) {
+  fun normalizedQuadrants(): List<RichMatrixQuadrant> {
+    val defaults = defaultQuadrants()
+    return List(4) { idx -> quadrants.getOrNull(idx) ?: defaults[idx] }
+  }
+
+  companion object {
+    fun defaultQuadrants(): List<RichMatrixQuadrant> = listOf(
+      RichMatrixQuadrant(label = "DO", body = "• Urgent & important\n• Handle today", accentHex = "#10B981"),
+      RichMatrixQuadrant(label = "DECIDE", body = "• Important, not urgent\n• Schedule focus time", accentHex = "#0EA5E9"),
+      RichMatrixQuadrant(label = "DELEGATE", body = "• Urgent, less critical\n• Share or hand off", accentHex = "#F59E0B"),
+      RichMatrixQuadrant(label = "DELETE", body = "• Low value distractions\n• Remove or postpone", accentHex = "#F43F5E"),
+    )
+  }
+}
+
+@Serializable
+enum class StepFlowStyle(val label: String) {
+  CONNECTED_PILLS("Connected Pills"),
+  CYLINDER_3D("3D Stack"),
+}
+
+@Serializable
+data class RichStepFlowItem(
+  val id: String = UUID.randomUUID().toString(),
+  val label: String = "01",
+  val title: String = "",
+  val body: String = "",
+  val accentHex: String = "#0EA5E9",
+)
+
+@Serializable
+data class RichStepFlowData(
+  val title: String = "Learning Path",
+  val style: StepFlowStyle = StepFlowStyle.CONNECTED_PILLS,
+  val steps: List<RichStepFlowItem> = defaultSteps(),
+) {
+  companion object {
+    fun defaultSteps(): List<RichStepFlowItem> = listOf(
+      RichStepFlowItem(label = "01", title = "Understand Basics", body = "Read core definitions & concepts.", accentHex = "#0EA5E9"),
+      RichStepFlowItem(label = "02", title = "Practice Active Recall", body = "Solve examples & quiz yourself.", accentHex = "#8B5CF6"),
+      RichStepFlowItem(label = "03", title = "Master & Apply", body = "Teach back or build a summary.", accentHex = "#10B981"),
+    )
+  }
+}
+
+@Serializable
 data class RichBlock(
   val id: String = UUID.randomUUID().toString(),
   val type: RichBlockType = RichBlockType.TEXT,
@@ -196,6 +339,11 @@ data class RichBlock(
   val mediaTitle: String = "",
   val mediaDurationMs: Long = 0L,
   val textAlign: RichTextAlign = RichTextAlign.LEFT,
+  val cardGrid: RichCardGridData? = null,
+  val styledBox: RichStyledBoxData? = null,
+  val matrix: RichMatrixData? = null,
+  val stepFlow: RichStepFlowData? = null,
+  val mindMap: MindMapData? = null,
 )
 
 @Serializable
@@ -328,6 +476,26 @@ object RichPageJsonHelper {
           val m = block.mcq ?: return@joinToString ""
           listOf(m.question, m.options.joinToString(" "), m.explanation).filter { it.isNotBlank() }.joinToString(" ")
         }
+        RichBlockType.CARD_GRID -> {
+          val g = block.cardGrid ?: return@joinToString ""
+          g.cards.joinToString(" ") { "${it.badge} ${it.title} ${it.body}".trim() }
+        }
+        RichBlockType.STYLED_BOX -> {
+          val b = block.styledBox ?: return@joinToString ""
+          "${b.title} ${b.body}".trim()
+        }
+        RichBlockType.MATRIX_2X2 -> {
+          val mx = block.matrix ?: return@joinToString ""
+          (listOf(mx.title) + mx.normalizedQuadrants().map { "${it.label} ${it.body}" }).joinToString(" ")
+        }
+        RichBlockType.STEP_FLOW -> {
+          val sf = block.stepFlow ?: return@joinToString ""
+          (listOf(sf.title) + sf.steps.map { "${it.label} ${it.title} ${it.body}" }).joinToString(" ")
+        }
+        RichBlockType.MIND_MAP -> {
+          val mm = block.mindMap ?: return@joinToString ""
+          MindMapEngine.toPlainText(mm)
+        }
         RichBlockType.DIVIDER, RichBlockType.TOC -> ""
         else -> block.text
       }
@@ -383,6 +551,43 @@ object RichPageJsonHelper {
               append("- ${h.text.ifBlank { h.type.label }}\n")
             }
             append("\n")
+          }
+          RichBlockType.CARD_GRID -> {
+            val grid = block.cardGrid ?: return@forEach
+            grid.cards.forEach { card ->
+              append("### ${card.emoji} [${card.badge}] ${card.title}\n")
+              if (card.body.isNotBlank()) append("${card.body}\n")
+              append("\n")
+            }
+          }
+          RichBlockType.STYLED_BOX -> {
+            val box = block.styledBox ?: return@forEach
+            append("> **${box.emoji} ${box.title}**\n")
+            if (box.body.isNotBlank()) append("> ${box.body.replace("\n", "\n> ")}\n")
+            append("\n")
+          }
+          RichBlockType.MATRIX_2X2 -> {
+            val mx = block.matrix ?: return@forEach
+            if (mx.title.isNotBlank()) append("### ${mx.title}\n\n")
+            val qs = mx.normalizedQuadrants()
+            append("| ${qs[0].label} | ${qs[1].label} |\n| --- | --- |\n")
+            append("| ${qs[0].body.replace("\n", " • ")} | ${qs[1].body.replace("\n", " • ")} |\n")
+            append("| **${qs[2].label}** | **${qs[3].label}** |\n")
+            append("| ${qs[2].body.replace("\n", " • ")} | ${qs[3].body.replace("\n", " • ")} |\n\n")
+          }
+          RichBlockType.STEP_FLOW -> {
+            val sf = block.stepFlow ?: return@forEach
+            if (sf.title.isNotBlank()) append("### ${sf.title}\n\n")
+            sf.steps.forEachIndexed { idx, step ->
+              append("- **${step.label}. ${step.title}** — ${step.body}\n")
+              if (idx < sf.steps.lastIndex) append("  ↓\n")
+            }
+            append("\n")
+          }
+          RichBlockType.MIND_MAP -> {
+            val mm = block.mindMap ?: return@forEach
+            append(MindMapEngine.toMarkdown(mm))
+            append("\n\n")
           }
           RichBlockType.TEXT -> {
             if (block.text.isNotBlank()) append("${block.text}\n\n")

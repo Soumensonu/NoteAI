@@ -9,7 +9,12 @@ import com.example.data.model.NoteType
 import com.example.data.model.PaperTemplate
 import com.example.data.model.RichBlock
 import com.example.data.model.RichBlockType
+import com.example.data.model.MindMapData
+import com.example.data.model.MindMapEngine
+import com.example.data.model.MindMapLayoutMode
+import com.example.data.model.RichCardGridData
 import com.example.data.model.RichLinkHelper
+import com.example.data.model.RichMatrixData
 import com.example.data.model.RichMcqData
 import com.example.data.model.RichPageDocument
 import com.example.data.model.RichPageFontStyle
@@ -17,6 +22,8 @@ import com.example.data.model.RichPageJsonHelper
 import com.example.data.model.RichPageTheme
 import com.example.data.model.RichSpanEngine
 import com.example.data.model.RichSpanStyle
+import com.example.data.model.RichStepFlowData
+import com.example.data.model.RichStyledBoxData
 import com.example.data.model.RichTableData
 import com.example.data.model.RichTextAlign
 import com.example.data.remote.AiActionType
@@ -71,6 +78,9 @@ data class RichPageUiState(
   val aiResponse: String? = null,
   val aiError: Boolean = false,
   val aiContextBlockId: String? = null,
+  val previewMindMapData: MindMapData? = null,
+  val isGeneratingMindMap: Boolean = false,
+  val mindMapAiError: String? = null,
 ) {
   val wordCount: Int get() = RichPageJsonHelper.wordCount(document)
   val charCount: Int get() = RichPageJsonHelper.charCount(document)
@@ -117,12 +127,16 @@ class RichPageViewModel(
   private val noteRepository: NoteRepository,
   private val geminiAiService: GeminiAiService,
   startInEditMode: Boolean,
+  private val preferredLanguageName: String = "English",
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(RichPageUiState(noteId = noteId, isEditing = startInEditMode))
   val uiState: StateFlow<RichPageUiState> = _uiState.asStateFlow()
 
   val isAiConfigured: Boolean get() = geminiAiService.isConnected
+  val aiService: GeminiAiService get() = geminiAiService
+  val repository: NoteRepository get() = noteRepository
+  val languageName: String get() = preferredLanguageName
 
   private val undoStack = ArrayDeque<RichPageDocument>()
   private val redoStack = ArrayDeque<RichPageDocument>()
@@ -414,6 +428,11 @@ class RichPageViewModel(
       isExpanded = true,
       table = if (type == RichBlockType.TABLE) RichTableData(rows = 3, cols = 3) else null,
       mcq = if (type == RichBlockType.MCQ) RichMcqData() else null,
+      cardGrid = if (type == RichBlockType.CARD_GRID) RichCardGridData() else null,
+      styledBox = if (type == RichBlockType.STYLED_BOX) RichStyledBoxData() else null,
+      matrix = if (type == RichBlockType.MATRIX_2X2) RichMatrixData() else null,
+      stepFlow = if (type == RichBlockType.STEP_FLOW) RichStepFlowData() else null,
+      mindMap = if (type == RichBlockType.MIND_MAP) MindMapEngine.defaultMindMap(_uiState.value.title.ifBlank { "Central Topic" }) else null,
       mediaPath = mediaPath,
       isContentUri = isContentUri,
       mediaTitle = mediaTitle,
@@ -471,12 +490,142 @@ class RichPageViewModel(
     mutateBlock(blockId, recordUndo = recordUndo) { it.copy(mcq = mcq) }
   }
 
+  fun updateCardGridData(blockId: String, data: RichCardGridData) {
+    mutateBlock(blockId, recordUndo = false) { it.copy(cardGrid = data) }
+  }
+
+  fun updateStyledBoxData(blockId: String, data: RichStyledBoxData) {
+    mutateBlock(blockId, recordUndo = false) { it.copy(styledBox = data) }
+  }
+
+  fun updateMatrixData(blockId: String, data: RichMatrixData) {
+    mutateBlock(blockId, recordUndo = false) { it.copy(matrix = data) }
+  }
+
+  fun updateStepFlowData(blockId: String, data: RichStepFlowData) {
+    mutateBlock(blockId, recordUndo = false) { it.copy(stepFlow = data) }
+  }
+
+  fun updateMindMapData(blockId: String, data: MindMapData) {
+    mutateBlock(blockId, recordUndo = false) { it.copy(mindMap = data) }
+  }
+
+  fun addMindMapBlock(layoutMode: MindMapLayoutMode, initialData: MindMapData? = null): String {
+    val pageTitle = _uiState.value.title.ifBlank {
+      if (layoutMode == MindMapLayoutMode.FLOWCHART_TB) "Flowchart" else "Mind Map"
+    }
+    val data = initialData ?: MindMapEngine.defaultMindMap(pageTitle, layoutMode)
+    val newBlock = RichBlock(
+      id = UUID.randomUUID().toString(),
+      type = RichBlockType.MIND_MAP,
+      isExpanded = true,
+      mindMap = data,
+    )
+    val blocks = _uiState.value.document.blocks.toMutableList()
+    val idx = _uiState.value.focusedBlockId?.let { id -> blocks.indexOfFirst { it.id == id } } ?: -1
+    if (idx >= 0) blocks.add(idx + 1, newBlock) else blocks.add(newBlock)
+    applyDocumentMutation(_uiState.value.document.copy(blocks = blocks), newFocusBlockId = newBlock.id)
+    return newBlock.id
+  }
+
+  fun viewPageAsMindMap() {
+    val state = _uiState.value
+    val generated = MindMapEngine.fromRichPageHeadingsAndBullets(state.title, state.document)
+    _uiState.update { it.copy(previewMindMapData = generated, mindMapAiError = null, isGeneratingMindMap = false) }
+  }
+
+  fun updatePreviewMindMap(data: MindMapData) {
+    _uiState.update { it.copy(previewMindMapData = data) }
+  }
+
+  fun dismissMindMapPreview() {
+    _uiState.update { it.copy(previewMindMapData = null, isGeneratingMindMap = false, mindMapAiError = null) }
+  }
+
+  fun insertPreviewMindMapAsBlock() {
+    val data = _uiState.value.previewMindMapData ?: return
+    addMindMapBlock(data.layoutMode, initialData = data)
+    dismissMindMapPreview()
+  }
+
+  fun aiGenerateMindMap(layoutMode: MindMapLayoutMode = MindMapLayoutMode.MIND_MAP_RADIAL) {
+    val state = _uiState.value
+    if (!geminiAiService.isConnected) {
+      _uiState.update {
+        it.copy(
+          previewMindMapData = MindMapEngine.fromRichPageHeadingsAndBullets(state.title, state.document),
+          isGeneratingMindMap = false,
+          mindMapAiError = "Add your Gemini API key in Settings → Gemini AI for AI generation. Showing auto-outline preview instead.",
+        )
+      }
+      return
+    }
+    val pageText = RichPageJsonHelper.buildPlainText(state.document).take(5500)
+    val prompt = if (layoutMode == MindMapLayoutMode.FLOWCHART_TB) {
+      """
+      Create a concise Flowchart from the note below in $preferredLanguageName.
+      Return ONLY JSON (no markdown commentary) with schema:
+      {"title":"...","nodes":[{"id":"n1","parentId":null,"label":"Start","nodeType":"TERMINAL"},{"id":"n2","parentId":"n1","label":"Step","nodeType":"PROCESS"}],"edges":[{"fromId":"n1","toId":"n2","label":""}]}
+      Use 6 to 12 short nodes. Valid nodeType values: TERMINAL, PROCESS, DECISION.
+      Note Title: ${state.title}
+      Note Content:
+      $pageText
+      """.trimIndent()
+    } else {
+      """
+      Create a concise Mind Map from the note below in $preferredLanguageName.
+      Return ONLY JSON (no markdown commentary) with schema:
+      {"title":"...","nodes":[{"id":"n1","parentId":null,"label":"Central Topic","nodeType":"CENTRAL"},{"id":"n2","parentId":"n1","label":"Branch","nodeType":"BRANCH"}],"edges":[{"fromId":"n1","toId":"n2","label":""}]}
+      Use 7 to 14 crisp short labels (max 5 words per node).
+      Note Title: ${state.title}
+      Note Content:
+      $pageText
+      """.trimIndent()
+    }
+    _uiState.update {
+      it.copy(
+        previewMindMapData = MindMapEngine.fromRichPageHeadingsAndBullets(state.title, state.document),
+        isGeneratingMindMap = true,
+        mindMapAiError = null,
+      )
+    }
+    viewModelScope.launch {
+      val res = geminiAiService.runAction(
+        AiRequest(
+          noteId = state.noteId,
+          noteTitle = state.title,
+          action = AiActionType.ASK_AI,
+          prompt = prompt,
+          strokeCount = 0,
+          templateName = "Rich Page",
+          existingOcrText = pageText,
+          preferredLanguageName = preferredLanguageName,
+        )
+      )
+      if (res.isError) {
+        _uiState.update { it.copy(isGeneratingMindMap = false, mindMapAiError = res.body) }
+      } else {
+        val parsed = MindMapEngine.parseAiOutput(
+          fallbackTitle = state.title.ifBlank { "AI Mind Map" },
+          raw = res.body,
+          preferredMode = layoutMode,
+        )
+        _uiState.update { it.copy(previewMindMapData = parsed, isGeneratingMindMap = false, mindMapAiError = null) }
+      }
+    }
+  }
+
   fun turnBlockInto(blockId: String, newType: RichBlockType) {
     mutateBlock(blockId) { block ->
       block.copy(
         type = newType,
         table = if (newType == RichBlockType.TABLE) block.table ?: RichTableData() else block.table,
         mcq = if (newType == RichBlockType.MCQ) block.mcq ?: RichMcqData() else block.mcq,
+        cardGrid = if (newType == RichBlockType.CARD_GRID) block.cardGrid ?: RichCardGridData() else block.cardGrid,
+        styledBox = if (newType == RichBlockType.STYLED_BOX) block.styledBox ?: RichStyledBoxData() else block.styledBox,
+        matrix = if (newType == RichBlockType.MATRIX_2X2) block.matrix ?: RichMatrixData() else block.matrix,
+        stepFlow = if (newType == RichBlockType.STEP_FLOW) block.stepFlow ?: RichStepFlowData() else block.stepFlow,
+        mindMap = if (newType == RichBlockType.MIND_MAP) block.mindMap ?: MindMapEngine.defaultMindMap(_uiState.value.title.ifBlank { "Mind Map" }) else block.mindMap,
       )
     }
   }
@@ -796,6 +945,11 @@ class RichPageViewModel(
         when (block.type) {
           RichBlockType.TABLE -> block.table?.normalizedCells()?.joinToString("\n") { it.joinToString(" | ") }.orEmpty()
           RichBlockType.MCQ -> block.mcq?.let { "Q: ${it.question}\nOptions: ${it.options.joinToString(", ")}\nExplanation: ${it.explanation}" }.orEmpty()
+          RichBlockType.CARD_GRID -> block.cardGrid?.cards?.joinToString("\n") { "[${it.badge}] ${it.title}: ${it.body}" }.orEmpty()
+          RichBlockType.STYLED_BOX -> block.styledBox?.let { "${it.title}\n${it.body}" }.orEmpty()
+          RichBlockType.MATRIX_2X2 -> block.matrix?.let { "${it.title}\n" + it.normalizedQuadrants().joinToString("\n") { q -> "${q.label}: ${q.body}" } }.orEmpty()
+          RichBlockType.STEP_FLOW -> block.stepFlow?.let { "${it.title}\n" + it.steps.joinToString("\n") { s -> "${s.label}. ${s.title}: ${s.body}" } }.orEmpty()
+          RichBlockType.MIND_MAP -> block.mindMap?.let { MindMapEngine.toPlainText(it) }.orEmpty()
           else -> block.text
         }
       } else {
@@ -860,6 +1014,7 @@ class RichPageViewModel(
     private val noteRepository: NoteRepository,
     private val geminiAiService: GeminiAiService,
     private val startInEditMode: Boolean,
+    private val preferredLanguageName: String = "English",
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -868,6 +1023,7 @@ class RichPageViewModel(
         noteRepository = noteRepository,
         geminiAiService = geminiAiService,
         startInEditMode = startInEditMode,
+        preferredLanguageName = preferredLanguageName,
       ) as T
     }
   }

@@ -89,7 +89,47 @@ data class CanvasImageItem(
 )
 
 @Serializable
-enum class CanvasShapeKind(val displayName: String) {
+enum class ShapeFillStyle(val label: String) {
+  SOLID("Solid"),
+  GRADIENT("Gradient"),
+  TRANSPARENT("None"),
+}
+
+@Serializable
+enum class ShapeBorderStyle(val label: String) {
+  SOLID("Solid"),
+  DASHED("Dashed"),
+  NONE("None"),
+}
+
+@Serializable
+enum class ShapeGradientPreset(
+  val label: String,
+  val startHex: String,
+  val endHex: String,
+  val accentHex: String,
+) {
+  CYAN_VIOLET("Cyan–Violet", "#06B6D4", "#8B5CF6", "#22D3EE"),
+  AMBER_ORANGE("Amber–Orange", "#F59E0B", "#EA580C", "#F59E0B"),
+  EMERALD_TEAL("Emerald–Teal", "#10B981", "#0D9488", "#10B981"),
+  ROSE_PURPLE("Rose–Purple", "#F43F5E", "#9333EA", "#FB7185"),
+  DARK_SLATE("Dark Slate", "#334155", "#0F172A", "#64748B"),
+}
+
+@Serializable
+enum class ConnectorArrowMode(val label: String) {
+  END("End"),
+  START("Start"),
+  BOTH("Both"),
+  NONE("None"),
+}
+
+@Serializable
+enum class CanvasShapeKind(
+  val displayName: String,
+  val isInfographic: Boolean = false,
+  val isMindMapStamp: Boolean = false,
+) {
   LINE("Line"),
   ARROW("Arrow"),
   RECTANGLE("Rect"),
@@ -97,6 +137,20 @@ enum class CanvasShapeKind(val displayName: String) {
   TRIANGLE("Triangle"),
   DIAMOND("Diamond"),
   STAR("Star"),
+  GRADIENT_BOX("Gradient Box", isInfographic = true),
+  PILL_CARD("Pill Card", isInfographic = true),
+  DASHED_BOX("Dashed Box", isInfographic = true),
+  DASHED_CIRCLE("Dashed Circle", isInfographic = true),
+  BOX_3D("3D Box", isInfographic = true),
+  CYLINDER_3D("3D Cylinder", isInfographic = true),
+  HEXAGON("Hexagon", isInfographic = true),
+  CURVED_CONNECTOR("Curved Arrow", isInfographic = true),
+  DOTTED_CONNECTOR("Dotted Line", isInfographic = true),
+  MM_CENTRAL("Central Node", isInfographic = true, isMindMapStamp = true),
+  MM_BRANCH("Branch Node", isInfographic = true, isMindMapStamp = true),
+  MM_PROCESS("Process Box", isInfographic = true, isMindMapStamp = true),
+  MM_DECISION("Decision", isInfographic = true, isMindMapStamp = true),
+  MM_TERMINAL("Start / End", isInfographic = true, isMindMapStamp = true),
 }
 
 @Serializable
@@ -114,7 +168,50 @@ data class CanvasShapeItem(
   val isFilled: Boolean = false,
   val fillColorHex: String = "#0EA5E9",
   val layerId: String = CanvasLayerMeta.DEFAULT_INK_LAYER_ID,
-)
+  val fillStyle: ShapeFillStyle? = null,
+  val borderStyle: ShapeBorderStyle = ShapeBorderStyle.SOLID,
+  val gradientPreset: ShapeGradientPreset = ShapeGradientPreset.CYAN_VIOLET,
+  val depth3dEnabled: Boolean = false,
+  val cornerRadiusDp: Float = 14f,
+  val labelText: String = "",
+  val arrowMode: ConnectorArrowMode = ConnectorArrowMode.END,
+  val parentNodeId: String? = null,
+) {
+  val isConnector: Boolean
+    get() = kind == CanvasShapeKind.LINE ||
+      kind == CanvasShapeKind.ARROW ||
+      kind == CanvasShapeKind.CURVED_CONNECTOR ||
+      kind == CanvasShapeKind.DOTTED_CONNECTOR
+
+  val supportsLabel: Boolean
+    get() = !isConnector
+
+  fun resolvedFillStyle(): ShapeFillStyle =
+    fillStyle ?: when (kind) {
+      CanvasShapeKind.GRADIENT_BOX,
+      CanvasShapeKind.PILL_CARD,
+      CanvasShapeKind.BOX_3D,
+      CanvasShapeKind.CYLINDER_3D,
+      CanvasShapeKind.HEXAGON,
+      CanvasShapeKind.MM_CENTRAL,
+      CanvasShapeKind.MM_BRANCH,
+      CanvasShapeKind.MM_PROCESS,
+      CanvasShapeKind.MM_DECISION,
+      CanvasShapeKind.MM_TERMINAL -> ShapeFillStyle.GRADIENT
+      CanvasShapeKind.DASHED_BOX,
+      CanvasShapeKind.DASHED_CIRCLE -> ShapeFillStyle.TRANSPARENT
+      else -> if (isFilled) ShapeFillStyle.SOLID else ShapeFillStyle.TRANSPARENT
+    }
+
+  fun resolvedBorderStyle(): ShapeBorderStyle =
+    when {
+      kind == CanvasShapeKind.DASHED_BOX ||
+        kind == CanvasShapeKind.DASHED_CIRCLE ||
+        kind == CanvasShapeKind.DOTTED_CONNECTOR ->
+        if (borderStyle == ShapeBorderStyle.NONE) ShapeBorderStyle.NONE else ShapeBorderStyle.DASHED
+      else -> borderStyle
+    }
+}
 
 @Serializable
 data class CanvasTableItem(

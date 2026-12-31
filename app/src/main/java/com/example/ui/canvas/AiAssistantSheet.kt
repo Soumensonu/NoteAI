@@ -101,6 +101,7 @@ fun AiAssistantSheet(
   onApplySuggestedTag: (String) -> Unit,
   onClearNoteChat: () -> Unit,
   onOpenStudyKit: (() -> Unit)? = null,
+  onOpenInfographic: (() -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -240,6 +241,29 @@ fun AiAssistantSheet(
               selectedLeadingIconColor = androidx.compose.ui.graphics.Color(0xFF22D3EE),
             ),
             modifier = Modifier.testTag("ai_chip_open_study_kit"),
+          )
+        }
+        if (onOpenInfographic != null) {
+          FilterChip(
+            selected = true,
+            onClick = {
+              onDismiss()
+              onOpenInfographic()
+            },
+            label = { Text("Infographic") },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = androidx.compose.ui.graphics.Color(0xFF22D3EE).copy(alpha = 0.22f),
+              selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+              selectedLeadingIconColor = androidx.compose.ui.graphics.Color(0xFF22D3EE),
+            ),
+            modifier = Modifier.testTag("ai_chip_open_infographic"),
           )
         }
       }

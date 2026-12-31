@@ -502,6 +502,7 @@ class MainActivity : AppCompatActivity() {
                         noteRepository = appContainer.noteRepository,
                         geminiAiService = appContainer.geminiAiService,
                         startInEditMode = route.startInEditMode,
+                        preferredLanguageName = com.example.data.model.AppLanguage.fromCode(appLanguageCode).aiLanguageLabel,
                       ),
                   )
                 RichPageEditorScreen(

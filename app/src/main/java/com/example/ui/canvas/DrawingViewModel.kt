@@ -139,6 +139,7 @@ data class DrawingUiState(
   val tables: List<CanvasTableItem> = emptyList(),
   val videos: List<CanvasVideoItem> = emptyList(),
   val selectedShapeId: String? = null,
+  val editingStyleShapeId: String? = null,
   val selectedTableId: String? = null,
   val selectedVideoId: String? = null,
   val isShapeMode: Boolean = false,
@@ -161,6 +162,17 @@ data class DrawingUiState(
   val isCircleAiLoading: Boolean = false,
   val circleAiResponse: String = "",
   val circleAiError: String? = null,
+  // Snap to Grid & Angle Snap (default OFF so freehand stays natural)
+  val snapToGridEnabled: Boolean = false,
+  val angleSnapEnabled: Boolean = false,
+  // Selection → Convert to Text (Gemini Vision OCR)
+  val isConvertTextVisible: Boolean = false,
+  val isConvertTextLoading: Boolean = false,
+  val convertTextResult: String = "",
+  val convertTextError: String? = null,
+  // Selection → Save as Image (PNG Gallery / Share)
+  val isSaveImageSheetOpen: Boolean = false,
+  val saveImageTransparentBg: Boolean = true,
   // Voice Note AI Summary & Action Items
   val summarizingAudioId: String? = null,
   val audioSummaryResult: AudioSummaryResult? = null,
@@ -207,6 +219,9 @@ class DrawingViewModel(
 
   val isAiConfigured: Boolean
     get() = geminiAiService.isConnected
+
+  val aiService: GeminiAiService
+    get() = geminiAiService
 
   val noteAiMessages: StateFlow<List<AiChatMessageEntity>> =
     noteRepository.observeNoteAiMessages(noteId).stateIn(
@@ -1135,10 +1150,137 @@ class DrawingViewModel(
     persistCanvasMeta()
   }
 
+  fun openShapeStyleEditor(id: String) {
+    _uiState.update { it.copy(editingStyleShapeId = id, selectedShapeId = id) }
+  }
+
+  fun openStyleForLassoSelection() {
+    val shapeId = _uiState.value.lassoSelection.shapeIds.firstOrNull() ?: return
+    _uiState.update { it.copy(editingStyleShapeId = shapeId) }
+  }
+
+  fun closeShapeStyleEditor() {
+    _uiState.update { it.copy(editingStyleShapeId = null) }
+  }
+
+  /**
+   * Spawns a connected child Mind Map / Flowchart node in the chosen direction
+   * (0 = Right, 1 = Bottom, 2 = Left, 3 = Top) along with a curved Bézier branch
+   * or straight arrow connector attached between parent and child edges.
+   */
+  fun spawnChildNodeFromShape(parentId: String, direction: Int) {
+    val state = _uiState.value
+    val parent = state.shapes.firstOrNull { it.id == parentId } ?: return
+    val isFlowchart = parent.kind in setOf(
+      CanvasShapeKind.MM_PROCESS,
+      CanvasShapeKind.MM_DECISION,
+      CanvasShapeKind.MM_TERMINAL,
+    )
+    val childKind = if (isFlowchart) CanvasShapeKind.MM_PROCESS else CanvasShapeKind.MM_BRANCH
+    val baseW = 240f
+    val baseH = if (childKind == CanvasShapeKind.MM_PROCESS) 110f else 98f
+    val gap = 120f
+
+    val rawX: Float
+    val rawY: Float
+    val connStartX: Float
+    val connStartY: Float
+    val connEndX: Float
+    val connEndY: Float
+
+    when (direction) {
+      1 -> { // Bottom
+        rawX = parent.x + (parent.width - baseW) / 2f
+        rawY = parent.y + parent.height + gap
+        connStartX = parent.x + parent.width / 2f
+        connStartY = parent.y + parent.height
+        connEndX = rawX + baseW / 2f
+        connEndY = rawY
+      }
+      2 -> { // Left
+        rawX = (parent.x - gap - baseW).coerceAtLeast(16f)
+        rawY = parent.y + (parent.height - baseH) / 2f
+        connStartX = parent.x
+        connStartY = parent.y + parent.height / 2f
+        connEndX = rawX + baseW
+        connEndY = rawY + baseH / 2f
+      }
+      3 -> { // Top
+        rawX = parent.x + (parent.width - baseW) / 2f
+        rawY = (parent.y - gap - baseH).coerceAtLeast(16f)
+        connStartX = parent.x + parent.width / 2f
+        connStartY = parent.y
+        connEndX = rawX + baseW / 2f
+        connEndY = rawY + baseH
+      }
+      else -> { // Right (default)
+        rawX = parent.x + parent.width + gap
+        rawY = parent.y + (parent.height - baseH) / 2f
+        connStartX = parent.x + parent.width
+        connStartY = parent.y + parent.height / 2f
+        connEndX = rawX
+        connEndY = rawY + baseH / 2f
+      }
+    }
+
+    val childX = if (state.snapToGridEnabled) com.example.data.model.MindMapEngine.snapCoord(rawX, true, 24f) else rawX
+    val childY = if (state.snapToGridEnabled) com.example.data.model.MindMapEngine.snapCoord(rawY, true, 24f) else rawY
+
+    val presetPalette = com.example.data.model.ShapeGradientPreset.entries
+    val nextPreset = presetPalette[(state.shapes.count { it.kind.isMindMapStamp }) % presetPalette.size]
+    val childShape = CanvasInfographicShapes.defaultShapeForKind(
+      kind = childKind,
+      strokeColorHex = nextPreset.accentHex,
+      strokeWidthDp = 2.5f,
+      legacyFilled = true,
+    ).copy(
+      x = childX,
+      y = childY,
+      width = baseW,
+      height = baseH,
+      gradientPreset = nextPreset,
+      labelText = if (isFlowchart) "Next Step" else "Sub-topic",
+      layerId = parent.layerId,
+      parentNodeId = parent.id,
+    )
+
+    val minX = minOf(connStartX, connEndX)
+    val minY = minOf(connStartY, connEndY)
+    val connW = kotlin.math.abs(connEndX - connStartX).coerceAtLeast(12f)
+    val connH = kotlin.math.abs(connEndY - connStartY).coerceAtLeast(12f)
+    val connectorKind = if (isFlowchart) CanvasShapeKind.ARROW else CanvasShapeKind.CURVED_CONNECTOR
+    val connector = CanvasInfographicShapes.defaultShapeForKind(
+      kind = connectorKind,
+      strokeColorHex = nextPreset.accentHex,
+      strokeWidthDp = 3f,
+      legacyFilled = false,
+    ).copy(
+      x = minX,
+      y = minY,
+      width = connW,
+      height = connH,
+      reversedX = connEndX < connStartX,
+      reversedY = connEndY > connStartY,
+      layerId = parent.layerId,
+      parentNodeId = parent.id,
+      arrowMode = if (isFlowchart) com.example.data.model.ConnectorArrowMode.END else com.example.data.model.ConnectorArrowMode.NONE,
+    )
+
+    val nextShapes = state.shapes + connector + childShape
+    pushSnapshot(shapes = nextShapes)
+    _uiState.update { it.copy(selectedShapeId = childShape.id) }
+    persistCanvasMeta()
+  }
+
   fun deleteShape(id: String) {
     val next = _uiState.value.shapes.filterNot { it.id == id }
     pushSnapshot(shapes = next)
-    _uiState.update { it.copy(selectedShapeId = if (it.selectedShapeId == id) null else it.selectedShapeId) }
+    _uiState.update {
+      it.copy(
+        selectedShapeId = if (it.selectedShapeId == id) null else it.selectedShapeId,
+        editingStyleShapeId = if (it.editingStyleShapeId == id) null else it.editingStyleShapeId,
+      )
+    }
     persistCanvasMeta()
   }
 
@@ -1604,6 +1746,246 @@ class DrawingViewModel(
     updateBodyText(merged)
     viewModelScope.launch { noteRepository.appendNoteOcrText(noteId, block) }
     dismissCircleAi()
+  }
+
+  // ── Snap to Grid & Angle Snap Toggles ──
+  fun toggleSnapToGrid() {
+    _uiState.update { it.copy(snapToGridEnabled = !it.snapToGridEnabled) }
+  }
+
+  fun toggleAngleSnap() {
+    _uiState.update { it.copy(angleSnapEnabled = !it.angleSnapEnabled) }
+  }
+
+  // ── Selection → Convert to Text (Gemini Vision OCR) ──
+  fun dismissConvertToText() {
+    _uiState.update {
+      it.copy(
+        isConvertTextVisible = false,
+        isConvertTextLoading = false,
+        convertTextError = null,
+      )
+    }
+  }
+
+  fun updateConvertTextResult(text: String) {
+    _uiState.update { it.copy(convertTextResult = text) }
+  }
+
+  fun convertSelectionToText(isDarkTheme: Boolean, onErrorToast: (String) -> Unit = {}) {
+    val state = _uiState.value
+    val sel = state.lassoSelection
+    val bounds = sel.bounds ?: return
+    if (!geminiAiService.isConnected) {
+      val msg = "Add your Gemini API key in Settings → Gemini AI to convert handwriting to text."
+      _uiState.update {
+        it.copy(
+          isConvertTextVisible = true,
+          isConvertTextLoading = false,
+          convertTextResult = "",
+          convertTextError = msg,
+        )
+      }
+      onErrorToast(msg)
+      return
+    }
+    _uiState.update {
+      it.copy(
+        isConvertTextVisible = true,
+        isConvertTextLoading = true,
+        convertTextResult = "",
+        convertTextError = null,
+      )
+    }
+    viewModelScope.launch {
+      val selectedStrokes =
+        if (sel.strokeIndices.isNotEmpty()) state.strokes.filterIndexed { idx, _ -> idx in sel.strokeIndices }
+        else state.strokes
+      val selectedShapes =
+        if (sel.shapeIds.isNotEmpty()) state.shapes.filter { it.id in sel.shapeIds }
+        else emptyList()
+      val selectedBoxes =
+        if (sel.textBoxIds.isNotEmpty()) state.textBoxes.filter { it.id in sel.textBoxIds }
+        else emptyList()
+      val selectedImages =
+        if (sel.imageIds.isNotEmpty()) state.canvasImages.filter { it.id in sel.imageIds }
+        else emptyList()
+      val selectedTables =
+        if (sel.tableIds.isNotEmpty()) state.tables.filter { it.id in sel.tableIds }
+        else emptyList()
+
+      val base64 = CanvasSnapshotHelper.renderSelectionToJpegBase64(
+        region = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom),
+        strokes = selectedStrokes,
+        shapes = selectedShapes,
+        textBoxes = selectedBoxes,
+        images = selectedImages,
+        tables = selectedTables,
+        textureStore = textureBitmapStore,
+        isDarkTheme = isDarkTheme,
+      )
+      if (base64.isNullOrBlank()) {
+        val msg = "Could not capture the selected region. Try selecting a slightly larger area."
+        _uiState.update {
+          it.copy(isConvertTextLoading = false, convertTextError = msg)
+        }
+        onErrorToast(msg)
+        return@launch
+      }
+
+      val langLabel = AppLanguage.fromCode(appLanguageCode.value).aiLanguageLabel
+      val response = geminiAiService.runAction(
+        AiRequest(
+          noteId = noteId,
+          noteTitle = state.title,
+          action = AiActionType.OCR,
+          prompt =
+            "Accurately transcribe ONLY the handwritten or printed text visible in this selected image region. " +
+              "Preserve line breaks and punctuation. Do NOT add commentary, headings, markdown fences, or greetings.",
+          strokeCount = sel.strokeIndices.size,
+          templateName = state.template.displayName,
+          imageBase64Jpeg = base64,
+          preferredLanguageName = langLabel,
+        )
+      )
+      if (response.isError) {
+        val msg = response.body.ifBlank { "Unable to transcribe text. Check your internet connection and API key." }
+        _uiState.update {
+          it.copy(isConvertTextLoading = false, convertTextError = msg)
+        }
+        onErrorToast(msg)
+      } else {
+        _uiState.update {
+          it.copy(
+            isConvertTextLoading = false,
+            convertTextResult = response.body.trim(),
+            convertTextError = null,
+          )
+        }
+      }
+    }
+  }
+
+  fun replaceSelectionWithTextBox() {
+    val state = _uiState.value
+    val text = state.convertTextResult.trim()
+    val sel = state.lassoSelection
+    val bounds = sel.bounds
+    if (text.isBlank() || bounds == null) {
+      dismissConvertToText()
+      return
+    }
+    val mediaLayer = state.layers.firstOrNull { it.kind == CanvasLayerKind.MEDIA }
+    val newBox = CanvasTextBoxItem(
+      x = bounds.left.coerceAtLeast(16f),
+      y = bounds.top.coerceAtLeast(60f),
+      width = bounds.width.coerceIn(220f, 720f),
+      height = bounds.height.coerceIn(110f, 520f),
+      text = text,
+      fontSizeSp = 17f,
+      colorHex = "#0F172A",
+      isBold = false,
+      isHighlighted = false,
+      layerId = mediaLayer?.id ?: CanvasLayerMeta.DEFAULT_MEDIA_LAYER_ID,
+    )
+    // Remove only the converted ink strokes, keeping other objects intact
+    val nextStrokes = state.strokes.filterIndexed { idx, _ -> idx !in sel.strokeIndices }
+    val nextBoxes = state.textBoxes + newBox
+    pushSnapshot(
+      strokes = nextStrokes,
+      strokeLayerIds = IdentityHashMap(strokeLayers),
+      textBoxes = nextBoxes,
+      images = state.canvasImages,
+      shapes = state.shapes,
+      tables = state.tables,
+    )
+    _uiState.update {
+      it.copy(
+        lassoSelection = LassoSelectionState(),
+        selectedTextBoxId = newBox.id,
+        editingTextBoxId = null,
+        isConvertTextVisible = false,
+        convertTextResult = "",
+        convertTextError = null,
+      )
+    }
+    persistCurrentStrokes()
+    persistCanvasMeta()
+  }
+
+  fun insertTextSelectionAsNewBlock() {
+    val state = _uiState.value
+    val text = state.convertTextResult.trim()
+    val bounds = state.lassoSelection.bounds
+    if (text.isBlank() || bounds == null) {
+      dismissConvertToText()
+      return
+    }
+    val mediaLayer = state.layers.firstOrNull { it.kind == CanvasLayerKind.MEDIA }
+    val newBox = CanvasTextBoxItem(
+      x = bounds.left.coerceAtLeast(16f),
+      y = (bounds.bottom + 24f).coerceAtLeast(80f),
+      width = bounds.width.coerceIn(260f, 720f),
+      height = (bounds.height * 0.75f).coerceIn(110f, 420f),
+      text = text,
+      fontSizeSp = 17f,
+      colorHex = "#0F172A",
+      isBold = false,
+      isHighlighted = false,
+      layerId = mediaLayer?.id ?: CanvasLayerMeta.DEFAULT_MEDIA_LAYER_ID,
+    )
+    val nextBoxes = state.textBoxes + newBox
+    pushSnapshot(textBoxes = nextBoxes)
+    _uiState.update {
+      it.copy(
+        lassoSelection = LassoSelectionState(),
+        selectedTextBoxId = newBox.id,
+        editingTextBoxId = null,
+        isConvertTextVisible = false,
+        convertTextResult = "",
+        convertTextError = null,
+      )
+    }
+    persistCanvasMeta()
+  }
+
+  // ── Selection → Save as Image (PNG Gallery / Share) ──
+  fun openSaveSelectionImage() {
+    if (_uiState.value.lassoSelection.bounds == null) return
+    _uiState.update { it.copy(isSaveImageSheetOpen = true) }
+  }
+
+  fun closeSaveSelectionImage() {
+    _uiState.update { it.copy(isSaveImageSheetOpen = false) }
+  }
+
+  fun setSaveImageTransparentBg(transparent: Boolean) {
+    _uiState.update { it.copy(saveImageTransparentBg = transparent) }
+  }
+
+  suspend fun renderSelectionExportBitmap(transparentBg: Boolean, isDarkTheme: Boolean): Bitmap? {
+    val state = _uiState.value
+    val sel = state.lassoSelection
+    val bounds = sel.bounds ?: return null
+    val selectedStrokes =
+      if (!sel.isEmpty) state.strokes.filterIndexed { idx, _ -> idx in sel.strokeIndices }
+      else state.strokes
+    val selectedShapes = if (!sel.isEmpty) state.shapes.filter { it.id in sel.shapeIds } else state.shapes
+    val selectedBoxes = if (!sel.isEmpty) state.textBoxes.filter { it.id in sel.textBoxIds } else state.textBoxes
+    val selectedImages = if (!sel.isEmpty) state.canvasImages.filter { it.id in sel.imageIds } else state.canvasImages
+    val selectedTables = if (!sel.isEmpty) state.tables.filter { it.id in sel.tableIds } else state.tables
+    return CanvasSnapshotHelper.renderSelectionBitmap(
+      region = RectF(bounds.left, bounds.top, bounds.right, bounds.bottom),
+      strokes = selectedStrokes,
+      shapes = selectedShapes,
+      textBoxes = selectedBoxes,
+      images = selectedImages,
+      tables = selectedTables,
+      textureStore = textureBitmapStore,
+      transparentBackground = transparentBg,
+      isDarkTheme = isDarkTheme,
+      paddingPx = 28f,
+    )
   }
 
   fun moveLassoSelection(dx: Float, dy: Float, commit: Boolean) {

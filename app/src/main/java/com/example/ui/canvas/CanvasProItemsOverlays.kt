@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -140,92 +141,8 @@ private val TableBorderPresets = listOf(
  * Shared vector shape renderer for both live drag previews and committed shapes.
  */
 fun DrawScope.drawCanvasShape(shape: CanvasShapeItem) {
-  val strokeColor = parseHexColor(shape.strokeColorHex)
-  val fillColor = parseHexColor(shape.fillColorHex).copy(alpha = 0.22f)
-  val strokePx = shape.strokeWidthDp.dp.toPx().coerceAtLeast(2f)
-  val strokeStyle = DrawStroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-  val left = shape.x
-  val top = shape.y
-  val w = shape.width.coerceAtLeast(8f)
-  val h = shape.height.coerceAtLeast(8f)
-  val right = left + w
-  val bottom = top + h
-
-  when (shape.kind) {
-    CanvasShapeKind.LINE -> {
-      val start = Offset(if (shape.reversedX) right else left, if (shape.reversedY) bottom else top)
-      val end = Offset(if (shape.reversedX) left else right, if (shape.reversedY) top else bottom)
-      drawLine(color = strokeColor, start = start, end = end, strokeWidth = strokePx, cap = StrokeCap.Round)
-    }
-
-    CanvasShapeKind.ARROW -> {
-      val start = Offset(if (shape.reversedX) right else left, if (shape.reversedY) bottom else top)
-      val end = Offset(if (shape.reversedX) left else right, if (shape.reversedY) top else bottom)
-      drawLine(color = strokeColor, start = start, end = end, strokeWidth = strokePx, cap = StrokeCap.Round)
-      val angle = atan2(end.y - start.y, end.x - start.x)
-      val headLen = (strokePx * 4.5f).coerceIn(18f, 46f)
-      val spread = 0.48f
-      val p1 = Offset(end.x - headLen * cos(angle - spread), end.y - headLen * sin(angle - spread))
-      val p2 = Offset(end.x - headLen * cos(angle + spread), end.y - headLen * sin(angle + spread))
-      drawLine(color = strokeColor, start = end, end = p1, strokeWidth = strokePx, cap = StrokeCap.Round)
-      drawLine(color = strokeColor, start = end, end = p2, strokeWidth = strokePx, cap = StrokeCap.Round)
-    }
-
-    CanvasShapeKind.RECTANGLE -> {
-      val radius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
-      if (shape.isFilled) {
-        drawRoundRect(color = fillColor, topLeft = Offset(left, top), size = Size(w, h), cornerRadius = radius)
-      }
-      drawRoundRect(color = strokeColor, topLeft = Offset(left, top), size = Size(w, h), cornerRadius = radius, style = strokeStyle)
-    }
-
-    CanvasShapeKind.OVAL -> {
-      if (shape.isFilled) {
-        drawOval(color = fillColor, topLeft = Offset(left, top), size = Size(w, h))
-      }
-      drawOval(color = strokeColor, topLeft = Offset(left, top), size = Size(w, h), style = strokeStyle)
-    }
-
-    CanvasShapeKind.TRIANGLE -> {
-      val path = Path().apply {
-        moveTo(left + w / 2f, top)
-        lineTo(right, bottom)
-        lineTo(left, bottom)
-        close()
-      }
-      if (shape.isFilled) drawPath(path = path, color = fillColor)
-      drawPath(path = path, color = strokeColor, style = strokeStyle)
-    }
-
-    CanvasShapeKind.DIAMOND -> {
-      val path = Path().apply {
-        moveTo(left + w / 2f, top)
-        lineTo(right, top + h / 2f)
-        lineTo(left + w / 2f, bottom)
-        lineTo(left, top + h / 2f)
-        close()
-      }
-      if (shape.isFilled) drawPath(path = path, color = fillColor)
-      drawPath(path = path, color = strokeColor, style = strokeStyle)
-    }
-
-    CanvasShapeKind.STAR -> {
-      val cx = left + w / 2f
-      val cy = top + h / 2f
-      val rx = w / 2f
-      val ry = h / 2f
-      val path = Path()
-      for (i in 0 until 10) {
-        val factor = if (i % 2 == 0) 1f else 0.44f
-        val theta = (-90.0 + i * 36.0) * PI / 180.0
-        val px = cx + (rx * factor * cos(theta)).toFloat()
-        val py = cy + (ry * factor * sin(theta)).toFloat()
-        if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-      }
-      path.close()
-      if (shape.isFilled) drawPath(path = path, color = fillColor)
-      drawPath(path = path, color = strokeColor, style = strokeStyle)
-    }
+  with(CanvasInfographicShapes) {
+    drawInfographicShape(shape)
   }
 }
 
@@ -238,34 +155,51 @@ fun ShapeDrawOverlay(
   strokeColorHex: String,
   strokeWidthDp: Float,
   isFilled: Boolean,
+  existingShapes: List<CanvasShapeItem> = emptyList(),
+  snapEnabled: Boolean = false,
   onCommitShape: (CanvasShapeItem) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var dragStart by remember { mutableStateOf<Offset?>(null) }
   var dragCurrent by remember { mutableStateOf<Offset?>(null) }
+  var snapAnchorHint by remember { mutableStateOf<Offset?>(null) }
   val currentKind by rememberUpdatedState(shapeKind)
   val currentColor by rememberUpdatedState(strokeColorHex)
   val currentWidth by rememberUpdatedState(strokeWidthDp)
   val currentFilled by rememberUpdatedState(isFilled)
+  val currentShapes by rememberUpdatedState(existingShapes)
+  val currentSnap by rememberUpdatedState(snapEnabled)
   val currentCommit by rememberUpdatedState(onCommitShape)
+
+  fun maybeSnap(pos: Offset): Pair<Offset, Offset?> {
+    if (!currentSnap) return pos to null
+    val isConn = currentKind == CanvasShapeKind.LINE ||
+      currentKind == CanvasShapeKind.ARROW ||
+      currentKind == CanvasShapeKind.CURVED_CONNECTOR ||
+      currentKind == CanvasShapeKind.DOTTED_CONNECTOR
+    if (!isConn) return pos to null
+    val snapped = CanvasInfographicShapes.snapConnectorEndpoint(pos, currentShapes)
+    return (snapped ?: pos) to snapped
+  }
 
   fun buildPreview(start: Offset, end: Offset): CanvasShapeItem {
     val left = min(start.x, end.x)
     val top = min(start.y, end.y)
-    val w = abs(end.x - start.x).coerceAtLeast(12f)
-    val h = abs(end.y - start.y).coerceAtLeast(12f)
-    return CanvasShapeItem(
+    val w = abs(end.x - start.x).coerceAtLeast(16f)
+    val h = abs(end.y - start.y).coerceAtLeast(16f)
+    val base = CanvasInfographicShapes.defaultShapeForKind(
       kind = currentKind,
+      strokeColorHex = currentColor,
+      strokeWidthDp = currentWidth,
+      legacyFilled = currentFilled,
+    )
+    return base.copy(
       x = left,
       y = top,
       width = w,
       height = h,
       reversedX = end.x < start.x,
       reversedY = end.y < start.y,
-      strokeColorHex = currentColor,
-      strokeWidthDp = currentWidth,
-      isFilled = currentFilled,
-      fillColorHex = currentColor,
     )
   }
 
@@ -277,11 +211,15 @@ fun ShapeDrawOverlay(
         .pointerInput(Unit) {
           detectDragGestures(
             onDragStart = { pos ->
-              dragStart = pos
-              dragCurrent = pos
+              val (snapped, hint) = maybeSnap(pos)
+              snapAnchorHint = hint
+              dragStart = snapped
+              dragCurrent = snapped
             },
             onDrag = { change, _ ->
-              dragCurrent = change.position
+              val (snapped, hint) = maybeSnap(change.position)
+              snapAnchorHint = hint
+              dragCurrent = snapped
               change.consume()
             },
             onDragEnd = {
@@ -289,6 +227,7 @@ fun ShapeDrawOverlay(
               val e = dragCurrent
               dragStart = null
               dragCurrent = null
+              snapAnchorHint = null
               if (s != null && e != null && (abs(e.x - s.x) > 18f || abs(e.y - s.y) > 18f)) {
                 currentCommit(buildPreview(s, e))
               }
@@ -296,6 +235,7 @@ fun ShapeDrawOverlay(
             onDragCancel = {
               dragStart = null
               dragCurrent = null
+              snapAnchorHint = null
             },
           )
         },
@@ -306,6 +246,10 @@ fun ShapeDrawOverlay(
       val preview = buildPreview(s, e)
       Canvas(modifier = Modifier.fillMaxSize()) {
         drawCanvasShape(preview)
+        snapAnchorHint?.let { anchor ->
+          drawCircle(color = Color(0xFF22D3EE).copy(alpha = 0.25f), radius = 16.dp.toPx(), center = anchor)
+          drawCircle(color = Color(0xFF22D3EE), radius = 6.dp.toPx(), center = anchor)
+        }
       }
     }
   }
@@ -324,11 +268,14 @@ fun CanvasShapesOverlay(
   onSelectShape: (String?) -> Unit,
   onMoveResizeShape: (id: String, x: Float, y: Float, width: Float, height: Float, commitHistory: Boolean) -> Unit,
   onUpdateShapeStyle: (CanvasShapeItem) -> Unit,
+  onOpenShapeStyle: (String) -> Unit = {},
+  onSpawnChildNode: (parentId: String, direction: Int) -> Unit = { _, _ -> },
   onDeleteShape: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   if (shapes.isEmpty()) return
   val density = LocalDensity.current
+  val isDarkTheme = LocalNoteAiVisuals.current.isDark
   val canInteract = isInteractive && !isLayerLocked
 
   Box(modifier = modifier.fillMaxSize().alpha(layerOpacity)) {
@@ -345,6 +292,35 @@ fun CanvasShapesOverlay(
               width = 2.dp.toPx(),
               pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
             ),
+          )
+        }
+      }
+    }
+
+    // Centered label text overlays inside shapes (rendered in both Edit & View Mode)
+    shapes.forEach { shape ->
+      if (shape.labelText.isNotBlank() && shape.supportsLabel) {
+        val labelColor = CanvasInfographicShapes.labelTextColorFor(shape, isDarkTheme)
+        val lwDp = with(density) { (shape.width - 16f).coerceAtLeast(36f).toDp() }
+        val lhDp = with(density) { (shape.height - 10f).coerceAtLeast(24f).toDp() }
+        val topPad = if (shape.kind == CanvasShapeKind.CYLINDER_3D) {
+          with(density) { (shape.height * 0.16f).toDp() }
+        } else 0.dp
+        Box(
+          modifier = Modifier
+            .offset { IntOffset((shape.x + 8f).roundToInt(), (shape.y + 5f).roundToInt()) }
+            .size(width = lwDp, height = lhDp)
+            .padding(top = topPad),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = shape.labelText,
+            color = labelColor,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }
@@ -413,6 +389,33 @@ fun CanvasShapesOverlay(
                   }
                   .testTag("shape_resize_${shape.id}"),
             )
+
+            // Quick '+' handles on all 4 sides of Mind Map / Flow stamps to spawn connected child nodes
+            if (shape.kind.isMindMapStamp) {
+              val handles = listOf(
+                Triple(Alignment.CenterEnd, 0, Pair(18.dp, 0.dp)), // Right
+                Triple(Alignment.BottomCenter, 1, Pair(0.dp, 18.dp)), // Bottom
+                Triple(Alignment.CenterStart, 2, Pair((-18).dp, 0.dp)), // Left
+                Triple(Alignment.TopCenter, 3, Pair(0.dp, (-18).dp)), // Top
+              )
+              handles.forEach { (align, dir, off) ->
+                Box(
+                  modifier = Modifier
+                    .align(align)
+                    .offset(x = off.first, y = off.second)
+                    .minimumInteractiveComponentSize()
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF8B5CF6))
+                    .border(1.5.dp, Color.White, CircleShape)
+                    .clickable { onSpawnChildNode(shape.id, dir) }
+                    .testTag("mindmap_spawn_${shape.id}_$dir"),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text("+", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+            }
           }
         }
 
@@ -432,7 +435,7 @@ fun CanvasShapesOverlay(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-              if (shape.kind != CanvasShapeKind.LINE && shape.kind != CanvasShapeKind.ARROW) {
+              if (shape.supportsLabel) {
                 IconButton(
                   onClick = { onUpdateShapeStyle(shape.copy(isFilled = !shape.isFilled)) },
                   modifier = Modifier.testTag("shape_fill_${shape.id}"),
@@ -445,7 +448,18 @@ fun CanvasShapesOverlay(
                   )
                 }
               }
-              ProShapeColorPresets.take(4).forEach { hex ->
+              IconButton(
+                onClick = { onOpenShapeStyle(shape.id) },
+                modifier = Modifier.testTag("shape_style_${shape.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Tune,
+                  contentDescription = "Style shape",
+                  tint = Color(0xFF67E8F9),
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+              ProShapeColorPresets.take(3).forEach { hex ->
                 val c = parseHexColor(hex)
                 Box(
                   modifier =

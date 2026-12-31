@@ -97,6 +97,8 @@ fun InkCanvasView(
   isLassoMode: Boolean = false,
   selectionMode: SelectionMode = SelectionMode.FREEHAND,
   isTapMultiSelect: Boolean = false,
+  snapToGridEnabled: Boolean = false,
+  angleSnapEnabled: Boolean = false,
   lassoSelection: LassoSelectionState = LassoSelectionState(),
   onLassoLoopComplete: (List<Offset>) -> Unit = {},
   onRectSelectComplete: (androidx.compose.ui.geometry.Rect) -> Unit = {},
@@ -109,6 +111,8 @@ fun InkCanvasView(
   onDeleteLassoSelection: () -> Unit = {},
   onClearLassoSelection: () -> Unit = {},
   onAskCircleAi: () -> Unit = {},
+  onConvertToText: () -> Unit = {},
+  onSaveAsImage: () -> Unit = {},
   isPointerMode: Boolean = false,
   laserColorHex: String = "#FF2D55",
   currentBrush: Brush,
@@ -140,6 +144,9 @@ fun InkCanvasView(
   onSelectShape: (String?) -> Unit = {},
   onMoveResizeShape: (String, Float, Float, Float, Float, Boolean) -> Unit = { _, _, _, _, _, _ -> },
   onUpdateShapeStyle: (CanvasShapeItem) -> Unit = {},
+  onOpenShapeStyle: (String) -> Unit = {},
+  onSpawnChildNode: (String, Int) -> Unit = { _, _ -> },
+  onStyleSelectedShape: (() -> Unit)? = null,
   onDeleteShape: (String) -> Unit = {},
   onSelectTable: (String?) -> Unit = {},
   onMoveResizeTable: (String, Float, Float, Float, Float, Boolean) -> Unit = { _, _, _, _, _, _ -> },
@@ -367,6 +374,8 @@ fun InkCanvasView(
               onSelectShape = onSelectShape,
               onMoveResizeShape = onMoveResizeShape,
               onUpdateShapeStyle = onUpdateShapeStyle,
+              onOpenShapeStyle = onOpenShapeStyle,
+              onSpawnChildNode = onSpawnChildNode,
               onDeleteShape = onDeleteShape,
             )
           }
@@ -385,6 +394,8 @@ fun InkCanvasView(
               onSelectShape = onSelectShape,
               onMoveResizeShape = onMoveResizeShape,
               onUpdateShapeStyle = onUpdateShapeStyle,
+              onOpenShapeStyle = onOpenShapeStyle,
+              onSpawnChildNode = onSpawnChildNode,
               onDeleteShape = onDeleteShape,
             )
           }
@@ -493,6 +504,9 @@ fun InkCanvasView(
             selection = lassoSelection,
             selectionMode = selectionMode,
             isTapMultiSelect = isTapMultiSelect,
+            paperTemplate = template,
+            snapToGridEnabled = snapToGridEnabled,
+            angleSnapEnabled = angleSnapEnabled,
             onLassoLoopComplete = onLassoLoopComplete,
             onRectSelectComplete = onRectSelectComplete,
             onTapSelect = onTapSelect,
@@ -504,6 +518,9 @@ fun InkCanvasView(
             onDeleteSelection = onDeleteLassoSelection,
             onClearSelection = onClearLassoSelection,
             onAskCircleAi = onAskCircleAi,
+            onConvertToText = onConvertToText,
+            onSaveAsImage = onSaveAsImage,
+            onStyleSelectedShape = onStyleSelectedShape,
           )
         }
 
@@ -513,6 +530,8 @@ fun InkCanvasView(
             strokeColorHex = shapeColorHex,
             strokeWidthDp = shapeStrokeWidthDp,
             isFilled = shapeFilled,
+            existingShapes = shapes,
+            snapEnabled = snapToGridEnabled,
             onCommitShape = onCommitShape,
           )
         }

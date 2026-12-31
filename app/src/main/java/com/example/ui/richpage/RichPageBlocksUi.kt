@@ -86,11 +86,15 @@ import com.example.data.media.NoteImageHelper
 import com.example.data.media.NoteVideoHelper
 import com.example.data.model.RichBlock
 import com.example.data.model.RichBlockType
+import com.example.data.model.RichCardGridData
+import com.example.data.model.RichMatrixData
 import com.example.data.model.RichMcqData
 import com.example.data.model.RichPageDocument
 import com.example.data.model.RichPageJsonHelper
 import com.example.data.model.RichSpanEngine
 import com.example.data.model.RichSpanStyle
+import com.example.data.model.RichStepFlowData
+import com.example.data.model.RichStyledBoxData
 import com.example.data.model.RichTableData
 import com.example.data.model.toComposeTextAlign
 import com.example.data.model.toFontFamily
@@ -121,6 +125,11 @@ fun RichBlockRow(
   onToggleExpanded: () -> Unit,
   onUpdateTable: (RichTableData) -> Unit,
   onUpdateMcq: (RichMcqData, Boolean) -> Unit,
+  onUpdateCardGrid: (RichCardGridData) -> Unit = {},
+  onUpdateStyledBox: (RichStyledBoxData) -> Unit = {},
+  onUpdateMatrix: (RichMatrixData) -> Unit = {},
+  onUpdateStepFlow: (RichStepFlowData) -> Unit = {},
+  onUpdateMindMap: (com.example.data.model.MindMapData) -> Unit = {},
   onOpenBlockMenu: () -> Unit,
   onClickNoteLink: (String) -> Unit,
   onClickUrlLink: (String) -> Unit,
@@ -211,6 +220,51 @@ fun RichBlockRow(
 
           RichBlockType.PDF -> {
             RichPdfBlock(block = block, palette = palette, onOpen = { onOpenPdf(block) })
+          }
+
+          RichBlockType.CARD_GRID -> {
+            RichCardGridBlock(
+              data = block.cardGrid ?: RichCardGridData(),
+              isEditing = isEditing,
+              palette = palette,
+              onUpdate = onUpdateCardGrid,
+            )
+          }
+
+          RichBlockType.STYLED_BOX -> {
+            RichStyledBoxBlock(
+              data = block.styledBox ?: RichStyledBoxData(),
+              isEditing = isEditing,
+              palette = palette,
+              onUpdate = onUpdateStyledBox,
+            )
+          }
+
+          RichBlockType.MATRIX_2X2 -> {
+            RichMatrix2x2Block(
+              data = block.matrix ?: RichMatrixData(),
+              isEditing = isEditing,
+              palette = palette,
+              onUpdate = onUpdateMatrix,
+            )
+          }
+
+          RichBlockType.STEP_FLOW -> {
+            RichStepFlowBlock(
+              data = block.stepFlow ?: RichStepFlowData(),
+              isEditing = isEditing,
+              palette = palette,
+              onUpdate = onUpdateStepFlow,
+            )
+          }
+
+          RichBlockType.MIND_MAP -> {
+            com.example.ui.mindmap.InteractiveMindMapViewport(
+              data = block.mindMap ?: com.example.data.model.MindMapEngine.defaultMindMap(),
+              isEditing = isEditing,
+              viewportHeight = 320.dp,
+              onUpdate = onUpdateMindMap,
+            )
           }
 
           else -> {

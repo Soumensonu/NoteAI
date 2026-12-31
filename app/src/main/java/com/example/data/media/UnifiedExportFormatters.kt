@@ -154,6 +154,44 @@ object UnifiedExportFormatters {
             RichBlockType.VIDEO -> appendLine("[Video: ${block.mediaTitle.ifBlank { "Clip" }}]")
             RichBlockType.AUDIO -> appendLine("[Audio: ${block.mediaTitle.ifBlank { "Voice Note" }}]")
             RichBlockType.PDF -> appendLine("[PDF: ${block.mediaTitle.ifBlank { "Document" }}]")
+            RichBlockType.CARD_GRID -> {
+              block.cardGrid?.cards?.forEach { c ->
+                appendLine("${c.emoji} [${c.badge}] ${c.title}: ${c.body}".trim())
+              }
+              appendLine()
+            }
+            RichBlockType.STYLED_BOX -> {
+              block.styledBox?.let { b ->
+                appendLine("${b.emoji} ${b.title}".trim())
+                if (b.body.isNotBlank()) appendLine(b.body)
+                appendLine()
+              }
+            }
+            RichBlockType.MATRIX_2X2 -> {
+              block.matrix?.let { mx ->
+                if (mx.title.isNotBlank()) appendLine(mx.title)
+                mx.normalizedQuadrants().forEach { q ->
+                  appendLine("[${q.label}] ${q.body.replace("\n", " | ")}")
+                }
+                appendLine()
+              }
+            }
+            RichBlockType.STEP_FLOW -> {
+              block.stepFlow?.let { sf ->
+                if (sf.title.isNotBlank()) appendLine(sf.title)
+                sf.steps.forEachIndexed { idx, s ->
+                  appendLine("${s.label}. ${s.title} — ${s.body}")
+                  if (idx < sf.steps.lastIndex) appendLine("  ↓")
+                }
+                appendLine()
+              }
+            }
+            RichBlockType.MIND_MAP -> {
+              block.mindMap?.let { mm ->
+                appendLine(com.example.data.model.MindMapEngine.toPlainText(mm))
+                appendLine()
+              }
+            }
             RichBlockType.TOGGLE -> appendLine("▸ ${formatInlinePlain(block.text, block.spans)}")
             RichBlockType.TEXT -> {
               val t = formatInlinePlain(block.text, block.spans)
@@ -195,6 +233,12 @@ object UnifiedExportFormatters {
           if (tb.text.isNotBlank()) {
             appendLine()
             appendLine(tb.text.trim())
+          }
+        }
+        content.shapes.forEach { shape ->
+          if (shape.labelText.isNotBlank()) {
+            appendLine()
+            appendLine("[${shape.kind.displayName}] ${shape.labelText.trim()}")
           }
         }
         content.tables.forEach { tbl ->
@@ -314,6 +358,48 @@ object UnifiedExportFormatters {
             RichBlockType.VIDEO -> appendLine("**[Video]** ${block.mediaTitle.ifBlank { "Clip" }}\n")
             RichBlockType.AUDIO -> appendLine("**[Audio]** ${block.mediaTitle.ifBlank { "Voice Note" }}\n")
             RichBlockType.PDF -> appendLine("**[PDF]** ${block.mediaTitle.ifBlank { "Document" }}\n")
+            RichBlockType.CARD_GRID -> {
+              block.cardGrid?.cards?.forEach { c ->
+                appendLine("### ${c.emoji} `[${c.badge}]` ${c.title}")
+                if (c.body.isNotBlank()) appendLine(c.body)
+                appendLine()
+              }
+            }
+            RichBlockType.STYLED_BOX -> {
+              block.styledBox?.let { b ->
+                appendLine("> **${b.emoji} ${b.title}**")
+                if (b.body.isNotBlank()) appendLine("> ${b.body.replace("\n", "\n> ")}")
+                appendLine()
+              }
+            }
+            RichBlockType.MATRIX_2X2 -> {
+              block.matrix?.let { mx ->
+                if (mx.title.isNotBlank()) appendLine("### ${mx.title}\n")
+                val qs = mx.normalizedQuadrants()
+                appendLine("| ${qs[0].label} | ${qs[1].label} |")
+                appendLine("| --- | --- |")
+                appendLine("| ${qs[0].body.replace("\n", " • ")} | ${qs[1].body.replace("\n", " • ")} |")
+                appendLine("| **${qs[2].label}** | **${qs[3].label}** |")
+                appendLine("| ${qs[2].body.replace("\n", " • ")} | ${qs[3].body.replace("\n", " • ")} |")
+                appendLine()
+              }
+            }
+            RichBlockType.STEP_FLOW -> {
+              block.stepFlow?.let { sf ->
+                if (sf.title.isNotBlank()) appendLine("### ${sf.title}\n")
+                sf.steps.forEachIndexed { idx, s ->
+                  appendLine("- **${s.label}. ${s.title}** — ${s.body}")
+                  if (idx < sf.steps.lastIndex) appendLine("  ↓")
+                }
+                appendLine()
+              }
+            }
+            RichBlockType.MIND_MAP -> {
+              block.mindMap?.let { mm ->
+                appendLine(com.example.data.model.MindMapEngine.toMarkdown(mm))
+                appendLine()
+              }
+            }
             RichBlockType.TEXT -> {
               if (formatted.isNotBlank()) appendLine("$formatted\n")
             }
@@ -362,6 +448,12 @@ object UnifiedExportFormatters {
           if (tb.text.isNotBlank()) {
             appendLine()
             appendLine(tb.text.trim())
+          }
+        }
+        content.shapes.forEach { shape ->
+          if (shape.labelText.isNotBlank()) {
+            appendLine()
+            appendLine("> **${shape.kind.displayName}:** ${shape.labelText.trim().replace("\n", " ")}")
           }
         }
         content.tables.forEach { tbl ->
@@ -547,6 +639,80 @@ object UnifiedExportFormatters {
                 appendLine("</ul></div>")
               }
             }
+            RichBlockType.CARD_GRID -> {
+              val grid = block.cardGrid ?: return@forEach
+              val cols = grid.normalizedColumns()
+              appendLine("<table style=\"border:none;border-collapse:separate;border-spacing:6pt;\">")
+              grid.cards.chunked(cols).forEach { row ->
+                append("<tr>")
+                row.forEach { card ->
+                  append(
+                    "<td style=\"vertical-align:top;border:1pt solid ${card.accentHex};background:#F8FAFC;padding:8pt;\">" +
+                      "<div style=\"font-size:8pt;font-weight:bold;color:${card.accentHex};\">${escapeHtml(card.emoji)} ${escapeHtml(card.badge)}</div>" +
+                      "<div style=\"font-size:11pt;font-weight:bold;margin:3pt 0;\">${escapeHtml(card.title)}</div>" +
+                      "<div style=\"font-size:9.5pt;color:#334155;\">${escapeHtml(card.body).replace("\n", "<br/>")}</div></td>",
+                  )
+                }
+                repeat(cols - row.size) { append("<td style=\"border:none;\"></td>") }
+                appendLine("</tr>")
+              }
+              appendLine("</table>")
+            }
+            RichBlockType.STYLED_BOX -> {
+              val box = block.styledBox ?: return@forEach
+              val borderCss = when (box.borderStyle) {
+                com.example.data.model.VisualBoxBorderStyle.DASHED -> "2pt dashed ${box.gradientPreset.accentHex}"
+                else -> "1.5pt solid ${box.gradientPreset.accentHex}"
+              }
+              val bgCss = if (box.borderStyle == com.example.data.model.VisualBoxBorderStyle.GRADIENT) {
+                "background:${box.gradientPreset.startHex};color:#FFFFFF;"
+              } else {
+                "background:${box.gradientPreset.lightBgHex};color:#0F172A;"
+              }
+              appendLine(
+                "<div style=\"$bgCss border:$borderCss;padding:10pt 12pt;margin:8pt 0;\">" +
+                  "<strong>${escapeHtml(box.emoji)} ${escapeHtml(box.title)}</strong><br/>" +
+                  "${escapeHtml(box.body).replace("\n", "<br/>")}</div>",
+              )
+            }
+            RichBlockType.MATRIX_2X2 -> {
+              val mx = block.matrix ?: return@forEach
+              if (mx.title.isNotBlank()) appendLine("<h3>${escapeHtml(mx.title)}</h3>")
+              val qs = mx.normalizedQuadrants()
+              appendLine("<table style=\"border-collapse:separate;border-spacing:5pt;border:none;\">")
+              listOf(0 to 1, 2 to 3).forEach { (li, ri) ->
+                append("<tr>")
+                listOf(qs[li], qs[ri]).forEach { q ->
+                  append(
+                    "<td style=\"width:50%;vertical-align:top;border:1.5pt solid ${q.accentHex};padding:8pt;background:#F8FAFC;\">" +
+                      "<div style=\"font-weight:bold;color:${q.accentHex};font-size:9pt;\">${escapeHtml(q.label)}</div>" +
+                      "<div style=\"margin-top:4pt;font-size:9.5pt;\">${escapeHtml(q.body).replace("\n", "<br/>")}</div></td>",
+                  )
+                }
+                appendLine("</tr>")
+              }
+              appendLine("</table>")
+            }
+            RichBlockType.STEP_FLOW -> {
+              val sf = block.stepFlow ?: return@forEach
+              if (sf.title.isNotBlank()) appendLine("<h3>${escapeHtml(sf.title)}</h3>")
+              appendLine("<table style=\"border:none;border-collapse:collapse;\">")
+              sf.steps.forEachIndexed { idx, s ->
+                appendLine(
+                  "<tr><td style=\"width:36pt;text-align:center;font-weight:bold;color:#FFFFFF;background:${s.accentHex};border:1pt solid ${s.accentHex};padding:6pt;\">${escapeHtml(s.label)}</td>" +
+                    "<td style=\"border:1pt solid ${s.accentHex};padding:6pt 10pt;background:#F8FAFC;\"><strong>${escapeHtml(s.title)}</strong><br/>${escapeHtml(s.body).replace("\n", "<br/>")}</td></tr>",
+                )
+                if (idx < sf.steps.lastIndex) {
+                  appendLine("<tr><td style=\"text-align:center;border:none;color:${s.accentHex};font-size:12pt;\">↓</td><td style=\"border:none;\"></td></tr>")
+                }
+              }
+              appendLine("</table>")
+            }
+            RichBlockType.MIND_MAP -> {
+              block.mindMap?.let { mm ->
+                appendLine(com.example.data.model.MindMapEngine.toHtml(mm) { escapeHtml(it) })
+              }
+            }
             RichBlockType.TEXT -> {
               if (block.text.isNotBlank()) appendLine("<p$alignCss>$htmlText</p>")
             }
@@ -586,6 +752,25 @@ object UnifiedExportFormatters {
         appendLine("<div class=\"meta\">Canvas • Page ${content.pageIndex + 1} of ${content.totalPageCount}</div>")
         content.textBoxes.forEach { tb ->
           if (tb.text.isNotBlank()) appendLine("<p>${escapeHtml(tb.text).replace("\n", "<br/>")}</p>")
+        }
+        content.shapes.forEach { shape ->
+          if (shape.labelText.isNotBlank()) {
+            val accent = if (shape.resolvedFillStyle() == com.example.data.model.ShapeFillStyle.GRADIENT) {
+              shape.gradientPreset.startHex
+            } else {
+              shape.strokeColorHex
+            }
+            val borderCss = if (shape.resolvedBorderStyle() == com.example.data.model.ShapeBorderStyle.DASHED) {
+              "2px dashed $accent"
+            } else {
+              "4px solid $accent"
+            }
+            appendLine(
+              "<div class=\"callout\" style=\"border-left:$borderCss;margin:8pt 0;padding:8pt 12pt;border-radius:6pt;\">" +
+                "<strong>${escapeHtml(shape.kind.displayName)}</strong><br/>" +
+                "${escapeHtml(shape.labelText).replace("\n", "<br/>")}</div>"
+            )
+          }
         }
         content.tables.forEach { tbl ->
           appendLine("<table>")

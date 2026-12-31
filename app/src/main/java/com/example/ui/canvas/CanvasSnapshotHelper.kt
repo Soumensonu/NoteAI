@@ -186,4 +186,253 @@ object CanvasSnapshotHelper {
         bitmap?.recycle()
       }
     }
+
+  /**
+   * Renders strictly the selected bounding box region into a crisp [Bitmap] suitable for
+   * both PNG export (`Save as Image`) and Gemini Vision OCR (`Convert to Text`).
+   * Renders strokes, shapes, text boxes, images, and tables within the region.
+   */
+  suspend fun renderSelectionBitmap(
+    region: android.graphics.RectF,
+    strokes: List<Stroke>,
+    shapes: List<com.example.data.model.CanvasShapeItem>,
+    textBoxes: List<com.example.data.model.CanvasTextBoxItem>,
+    images: List<com.example.data.model.CanvasImageItem>,
+    tables: List<com.example.data.model.CanvasTableItem>,
+    textureStore: TextureBitmapStore,
+    transparentBackground: Boolean,
+    isDarkTheme: Boolean,
+    paddingPx: Float = 28f,
+    maxDimensionPx: Int = 1600,
+  ): Bitmap? =
+    withContext(Dispatchers.IO) {
+      val srcLeft = (region.left - paddingPx).coerceAtLeast(0f)
+      val srcTop = (region.top - paddingPx).coerceAtLeast(0f)
+      val srcWidth = (region.width() + paddingPx * 2f).coerceAtLeast(100f)
+      val srcHeight = (region.height() + paddingPx * 2f).coerceAtLeast(100f)
+
+      val longestSide = max(srcWidth, srcHeight)
+      val scale =
+        if (longestSide > maxDimensionPx) maxDimensionPx / longestSide
+        else min(2.0f, maxDimensionPx / longestSide).coerceAtLeast(1f)
+      val outWidth = (srcWidth * scale).toInt().coerceIn(96, maxDimensionPx)
+      val outHeight = (srcHeight * scale).toInt().coerceIn(96, maxDimensionPx)
+
+      try {
+        val bitmap = createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        if (!transparentBackground) {
+          canvas.drawColor(if (isDarkTheme) 0xFF0B1325.toInt() else PAPER_BG_COLOR)
+        }
+
+        // 1. Canvas images
+        images.forEach { img ->
+          runCatching {
+            val file = java.io.File(img.imagePath)
+            if (file.exists()) {
+              val decoded = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+              if (decoded != null) {
+                val dst = android.graphics.RectF(
+                  (img.x - srcLeft) * scale,
+                  (img.y - srcTop) * scale,
+                  (img.x + img.width - srcLeft) * scale,
+                  (img.y + img.height - srcTop) * scale,
+                )
+                canvas.drawBitmap(decoded, null, dst, null)
+                decoded.recycle()
+              }
+            }
+          }
+        }
+
+        // 2. Editable tables
+        tables.forEach { table ->
+          val left = (table.x - srcLeft) * scale
+          val top = (table.y - srcTop) * scale
+          val w = table.width * scale
+          val h = table.height * scale
+          val rows = table.rows.coerceAtLeast(1)
+          val cols = table.cols.coerceAtLeast(1)
+          val cellW = w / cols
+          val cellH = h / rows
+          val borderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = runCatching { android.graphics.Color.parseColor(table.borderColorHex) }.getOrDefault(0xFF0EA5E9.toInt())
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = (1.5f * scale).coerceAtLeast(1.5f)
+          }
+          val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (!transparentBackground && isDarkTheme) android.graphics.Color.WHITE else 0xFF0F172A.toInt()
+            textSize = (13f * scale).coerceAtLeast(14f)
+          }
+          canvas.drawRect(left, top, left + w, top + h, borderPaint)
+          for (r in 0 until rows) {
+            val ry = top + r * cellH
+            if (r > 0) canvas.drawLine(left, ry, left + w, ry, borderPaint)
+            for (c in 0 until cols) {
+              val cx = left + c * cellW
+              if (r == 0 && c > 0) canvas.drawLine(cx, top, cx, top + h, borderPaint)
+              val value = table.cells.getOrNull(r)?.getOrNull(c).orEmpty()
+              if (value.isNotBlank()) {
+                canvas.drawText(value.take(28), cx + 8f * scale, ry + cellH * 0.62f, textPaint)
+              }
+            }
+          }
+        }
+
+        // 3. Vector & infographic shapes (shared renderer for parity with Canvas)
+        shapes.forEach { shape ->
+          val left = (shape.x - srcLeft) * scale
+          val top = (shape.y - srcTop) * scale
+          CanvasInfographicShapes.drawCanvasShapeAndroid(
+            canvas = canvas,
+            shape = shape,
+            left = left,
+            top = top,
+            width = shape.width * scale,
+            height = shape.height * scale,
+            scale = scale,
+            isDarkTheme = isDarkTheme,
+          )
+        }
+
+        // 4. Text boxes (via StaticLayout for crisp Indic / multiline script rendering)
+        textBoxes.forEach { tb ->
+          if (tb.text.isBlank()) return@forEach
+          val textPaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = runCatching { android.graphics.Color.parseColor(tb.colorHex) }.getOrDefault(0xFF0F172A.toInt())
+            textSize = (tb.fontSizeSp * scale * 1.4f).coerceAtLeast(16f)
+            isFakeBoldText = tb.isBold
+          }
+          val boxW = (tb.width * scale).toInt().coerceAtLeast(48)
+          val layout = android.text.StaticLayout.Builder
+            .obtain(tb.text, 0, tb.text.length, textPaint, boxW)
+            .build()
+          canvas.withSave {
+            translate((tb.x - srcLeft) * scale, (tb.y - srcTop) * scale)
+            layout.draw(this)
+          }
+        }
+
+        // 5. Vector ink strokes
+        if (strokes.isNotEmpty()) {
+          val transform = Matrix().apply {
+            postTranslate(-srcLeft, -srcTop)
+            postScale(scale, scale)
+          }
+          val renderer = CanvasStrokeRenderer.create(textureStore = textureStore)
+          for (stroke in strokes) {
+            canvas.withSave {
+              renderer.draw(
+                canvas = this,
+                stroke = stroke,
+                strokeToScreenTransform = transform,
+              )
+            }
+          }
+        }
+
+        bitmap
+      } catch (_: Exception) {
+        null
+      }
+    }
+
+  /**
+   * Encodes the selected region onto a high-contrast background as JPEG Base64 for Gemini Vision OCR.
+   */
+  suspend fun renderSelectionToJpegBase64(
+    region: android.graphics.RectF,
+    strokes: List<Stroke>,
+    shapes: List<com.example.data.model.CanvasShapeItem>,
+    textBoxes: List<com.example.data.model.CanvasTextBoxItem>,
+    images: List<com.example.data.model.CanvasImageItem>,
+    tables: List<com.example.data.model.CanvasTableItem>,
+    textureStore: TextureBitmapStore,
+    isDarkTheme: Boolean,
+  ): String? =
+    withContext(Dispatchers.IO) {
+      val bitmap = renderSelectionBitmap(
+        region = region,
+        strokes = strokes,
+        shapes = shapes,
+        textBoxes = textBoxes,
+        images = images,
+        tables = tables,
+        textureStore = textureStore,
+        transparentBackground = false,
+        isDarkTheme = isDarkTheme,
+        paddingPx = 32f,
+        maxDimensionPx = MAX_DIMENSION_PX,
+      ) ?: return@withContext null
+      try {
+        ByteArrayOutputStream().use { stream ->
+          bitmap.compress(Bitmap.CompressFormat.JPEG, 88, stream)
+          Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+        }
+      } catch (_: Exception) {
+        null
+      } finally {
+        bitmap.recycle()
+      }
+    }
+
+  /**
+   * Writes a PNG selection bitmap into the existing Share & Export `cache/exports/` directory
+   * covered by `FileProvider` (`res/xml/file_paths.xml`).
+   */
+  suspend fun writePngToShareCache(
+    context: android.content.Context,
+    bitmap: Bitmap,
+    prefix: String = "noteai_selection",
+  ): java.io.File? =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = java.io.File(dir, "${prefix}_${System.currentTimeMillis()}.png")
+        java.io.FileOutputStream(file).use { out ->
+          bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+          out.flush()
+        }
+        file
+      }.getOrNull()
+    }
+
+  /**
+   * Saves a PNG bitmap to the device Gallery using zero-permission `MediaStore` on Android 10+.
+   */
+  suspend fun saveBitmapToGallery(
+    context: android.content.Context,
+    bitmap: Bitmap,
+    displayName: String = "NoteAI_${System.currentTimeMillis()}.png",
+  ): Result<android.net.Uri> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
+          throw UnsupportedOperationException("Direct Gallery save requires Android 10 or newer. Use Share PNG instead.")
+        }
+        val resolver = context.contentResolver
+        val values = android.content.ContentValues().apply {
+          put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, displayName)
+          put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+          put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_PICTURES}/NoteAI")
+          put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+          ?: throw IllegalStateException("Could not create Gallery entry.")
+        try {
+          resolver.openOutputStream(uri)?.use { out ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+              throw IllegalStateException("PNG compression failed.")
+            }
+          } ?: throw IllegalStateException("Could not open Gallery output stream.")
+          values.clear()
+          values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+          resolver.update(uri, values, null, null)
+          uri
+        } catch (e: Exception) {
+          resolver.delete(uri, null, null)
+          throw e
+        }
+      }
+    }
 }

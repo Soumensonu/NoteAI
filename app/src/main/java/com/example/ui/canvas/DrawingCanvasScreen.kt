@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -77,6 +78,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,7 +113,9 @@ import com.example.data.reminders.ReminderScheduler
 import com.example.ui.components.NoteAiAmbientBackground
 import com.example.ui.components.NoteMetadataSheet
 import com.example.ui.components.ReminderPickerDialog
+import com.example.data.model.AppLanguage
 import com.example.ui.components.ShareExportSheet
+import com.example.ui.infographic.InfographicStudioDialog
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.LocalNoteAiVisuals
 import com.example.ui.theme.SageSynced
@@ -170,6 +174,8 @@ fun DrawingCanvasScreen(
   var showPdfExportDialog by remember { mutableStateOf(false) }
   var showReminderDialog by remember { mutableStateOf(false) }
   var showStudyKitSheet by remember { mutableStateOf(false) }
+  var showInfographicStudio by remember { mutableStateOf(false) }
+  var infographicSourceOverride by remember { mutableStateOf<String?>(null) }
   var showShareSheet by remember { mutableStateOf(false) }
   var pendingExportOptions by remember { mutableStateOf(Triple(false, true, false)) }
   var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -326,6 +332,8 @@ fun DrawingCanvasScreen(
         isLassoMode = uiState.isLassoMode && uiState.isEditing,
         selectionMode = uiState.selectionMode,
         isTapMultiSelect = uiState.isTapMultiSelect,
+        snapToGridEnabled = uiState.snapToGridEnabled,
+        angleSnapEnabled = uiState.angleSnapEnabled,
         lassoSelection = uiState.lassoSelection,
         onLassoLoopComplete = viewModel::performLassoSelection,
         onRectSelectComplete = viewModel::performRectSelection,
@@ -338,6 +346,12 @@ fun DrawingCanvasScreen(
         onDeleteLassoSelection = viewModel::deleteLassoSelection,
         onClearLassoSelection = viewModel::clearLassoSelection,
         onAskCircleAi = viewModel::askCircleAiOnSelection,
+        onConvertToText = {
+          viewModel.convertSelectionToText(isDarkTheme = visuals.isDark) { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+          }
+        },
+        onSaveAsImage = viewModel::openSaveSelectionImage,
         isPointerMode = uiState.isPointerMode,
         laserColorHex = uiState.laserColorHex,
         currentBrush = currentBrush,
@@ -370,6 +384,9 @@ fun DrawingCanvasScreen(
         onSelectShape = viewModel::selectShape,
         onMoveResizeShape = viewModel::moveResizeShape,
         onUpdateShapeStyle = viewModel::updateShapeStyle,
+        onOpenShapeStyle = viewModel::openShapeStyleEditor,
+        onSpawnChildNode = viewModel::spawnChildNodeFromShape,
+        onStyleSelectedShape = viewModel::openStyleForLassoSelection,
         onDeleteShape = viewModel::deleteShape,
         onSelectTable = viewModel::selectTable,
         onMoveResizeTable = viewModel::moveResizeTable,
@@ -767,6 +784,23 @@ fun DrawingCanvasScreen(
                   }
                 },
                 modifier = Modifier.testTag("note_reminder_menu_item"),
+              )
+              DropdownMenuItem(
+                text = { Text("Generate Infographic") },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color(0xFF22D3EE),
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                onClick = {
+                  showOverflowMenu = false
+                  infographicSourceOverride = null
+                  showInfographicStudio = true
+                },
+                modifier = Modifier.testTag("generate_infographic_menu_item"),
               )
               DropdownMenuItem(
                 text = { Text("Share & Export") },
@@ -1498,6 +1532,19 @@ fun DrawingCanvasScreen(
                 Text("Save to Note")
               }
             }
+            OutlinedButton(
+              onClick = {
+                infographicSourceOverride = uiState.circleAiResponse
+                viewModel.dismissCircleAi()
+                showInfographicStudio = true
+              },
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("circle_ai_infographic_button"),
+            ) {
+              Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF22D3EE), modifier = Modifier.size(16.dp))
+              Spacer(Modifier.size(6.dp))
+              Text("Turn into Infographic")
+            }
           }
         }
       }
@@ -1522,6 +1569,8 @@ fun DrawingCanvasScreen(
         isLassoMode = uiState.isLassoMode,
         selectionMode = uiState.selectionMode,
         isTapMultiSelect = uiState.isTapMultiSelect,
+        snapToGridEnabled = uiState.snapToGridEnabled,
+        angleSnapEnabled = uiState.angleSnapEnabled,
         isPointerMode = uiState.isPointerMode,
         laserColorHex = uiState.laserColorHex,
         layerCount = uiState.layers.size,
@@ -1549,6 +1598,8 @@ fun DrawingCanvasScreen(
         onToggleLassoMode = viewModel::toggleLassoMode,
         onSelectSelectionMode = viewModel::selectSelectionMode,
         onToggleTapMultiSelect = viewModel::toggleTapMultiSelect,
+        onToggleSnapToGrid = viewModel::toggleSnapToGrid,
+        onToggleAngleSnap = viewModel::toggleAngleSnap,
         onOpenTablePicker = viewModel::openTablePicker,
         onOpenVideoPicker = {
           canvasVideoPickerLauncher.launch(
@@ -1577,6 +1628,104 @@ fun DrawingCanvasScreen(
     TableSizePickerSheet(
       onInsertTable = viewModel::insertTable,
       onDismiss = viewModel::closeTablePicker,
+    )
+  }
+
+  // Convert Selection to Text Preview Dialog (Gemini Vision)
+  if (uiState.isConvertTextVisible) {
+    ConvertToTextPreviewDialog(
+      isLoading = uiState.isConvertTextLoading,
+      recognizedText = uiState.convertTextResult,
+      errorMessage = uiState.convertTextError,
+      onTextChange = viewModel::updateConvertTextResult,
+      onReplaceSelection = {
+        viewModel.replaceSelectionWithTextBox()
+        scope.launch { snackbarHostState.showSnackbar("Replaced selection with text box") }
+      },
+      onCopyText = {
+        clipboardManager.setText(AnnotatedString(uiState.convertTextResult.trim()))
+        scope.launch { snackbarHostState.showSnackbar("Copied recognized text") }
+      },
+      onInsertAsNewBlock = {
+        viewModel.insertTextSelectionAsNewBlock()
+        scope.launch { snackbarHostState.showSnackbar("Inserted recognized text as new block") }
+      },
+      onDismiss = viewModel::dismissConvertToText,
+    )
+  }
+
+  // Save Selection as Image Sheet (Transparent PNG / Theme Match, MediaStore Gallery & FileProvider Share)
+  var savePreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+  var isRenderingSavePreview by remember { mutableStateOf(false) }
+  var isSavingSelectionImage by remember { mutableStateOf(false) }
+
+  LaunchedEffect(
+    uiState.isSaveImageSheetOpen,
+    uiState.saveImageTransparentBg,
+    uiState.lassoSelection,
+    visuals.isDark,
+  ) {
+    if (!uiState.isSaveImageSheetOpen) {
+      savePreviewBitmap = null
+      isRenderingSavePreview = false
+      return@LaunchedEffect
+    }
+    isRenderingSavePreview = true
+    savePreviewBitmap = viewModel.renderSelectionExportBitmap(
+      transparentBg = uiState.saveImageTransparentBg,
+      isDarkTheme = visuals.isDark,
+    )
+    isRenderingSavePreview = false
+  }
+
+  if (uiState.isSaveImageSheetOpen) {
+    SaveSelectionImageSheet(
+      previewBitmap = savePreviewBitmap,
+      isRendering = isRenderingSavePreview,
+      isSaving = isSavingSelectionImage,
+      transparentBackground = uiState.saveImageTransparentBg,
+      onToggleBackground = viewModel::setSaveImageTransparentBg,
+      onSaveToGallery = {
+        val bmp = savePreviewBitmap ?: return@SaveSelectionImageSheet
+        isSavingSelectionImage = true
+        scope.launch {
+          val result = CanvasSnapshotHelper.saveBitmapToGallery(context, bmp)
+          isSavingSelectionImage = false
+          val msg = result.fold(
+            onSuccess = { "Saved PNG to Pictures/NoteAI" },
+            onFailure = { it.message ?: "Could not save image to Gallery" },
+          )
+          snackbarHostState.showSnackbar(msg)
+        }
+      },
+      onSharePng = {
+        val bmp = savePreviewBitmap ?: return@SaveSelectionImageSheet
+        isSavingSelectionImage = true
+        scope.launch {
+          val file = CanvasSnapshotHelper.writePngToShareCache(context, bmp)
+          isSavingSelectionImage = false
+          if (file == null) {
+            snackbarHostState.showSnackbar("Could not prepare PNG for sharing")
+          } else {
+            runCatching {
+              val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+              )
+              val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+              }
+              context.startActivity(Intent.createChooser(shareIntent, "Share Selection PNG"))
+            }.onFailure {
+              snackbarHostState.showSnackbar("No app available to share image")
+            }
+          }
+        }
+      },
+      onDismiss = viewModel::closeSaveSelectionImage,
     )
   }
 
@@ -1697,7 +1846,56 @@ fun DrawingCanvasScreen(
         } else {
           null
         },
+      onOpenInfographic = {
+        infographicSourceOverride = null
+        showInfographicStudio = true
+      },
       onDismiss = viewModel::closeAiSheet,
+    )
+  }
+
+  if (showInfographicStudio) {
+    val combinedNoteText = infographicSourceOverride ?: buildString {
+      if (uiState.bodyText.isNotBlank()) append(uiState.bodyText.trim())
+      val ocr = metadataBundle.note?.ocrText.orEmpty().trim()
+      if (ocr.isNotBlank()) {
+        if (isNotEmpty()) append("\n\n")
+        append(ocr)
+      }
+      val summary = uiState.savedAiSummary.trim()
+      if (summary.isNotBlank()) {
+        if (isNotEmpty()) append("\n\n")
+        append(summary)
+      }
+      val textBoxContents = uiState.textBoxes.mapNotNull { it.text.trim().takeIf { t -> t.isNotBlank() } }
+      if (textBoxContents.isNotEmpty()) {
+        if (isNotEmpty()) append("\n\n")
+        append(textBoxContents.joinToString("\n"))
+      }
+      val transcripts = noteAudioClips.mapNotNull { it.transcript.trim().takeIf { t -> t.isNotBlank() } }
+      if (transcripts.isNotEmpty()) {
+        if (isNotEmpty()) append("\n\n")
+        append(transcripts.joinToString("\n"))
+      }
+    }
+    InfographicStudioDialog(
+      noteId = uiState.noteId,
+      noteTitle = uiState.title.ifBlank { "Untitled Note" },
+      noteText = combinedNoteText,
+      isLockedNote = uiState.isLocked || metadataBundle.note?.isLocked == true,
+      preferredLanguageName = AppLanguage.fromCode(appLanguageCode).aiLanguageLabel,
+      geminiAiService = viewModel.aiService,
+      noteRepository = noteRepository,
+      onOpenRichPage = { newId ->
+        showInfographicStudio = false
+        infographicSourceOverride = null
+        onNavigateToNote(newId)
+      },
+      onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+      onDismiss = {
+        showInfographicStudio = false
+        infographicSourceOverride = null
+      },
     )
   }
 
@@ -1974,6 +2172,17 @@ fun DrawingCanvasScreen(
           scope.launch { snackbarHostState.showSnackbar("Reminder cleared.") }
         }
       },
+    )
+  }
+
+  val editingStyleShape = uiState.editingStyleShapeId?.let { id ->
+    uiState.shapes.firstOrNull { it.id == id }
+  }
+  if (editingStyleShape != null) {
+    ShapeStyleEditorSheet(
+      shape = editingStyleShape,
+      onUpdate = viewModel::updateShapeStyle,
+      onDismiss = viewModel::closeShapeStyleEditor,
     )
   }
 }

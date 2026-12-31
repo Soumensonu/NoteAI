@@ -46,6 +46,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
@@ -127,6 +128,7 @@ import com.example.data.model.RichPageTheme
 import com.example.data.model.RichSpanEngine
 import com.example.data.model.RichSpanStyle
 import com.example.data.model.RichTextAlign
+import com.example.ui.infographic.InfographicStudioDialog
 import com.example.data.model.RichTextColorPresets
 import com.example.data.model.toFontFamily
 import com.example.ui.canvas.CanvasVideoPlayerDialog
@@ -157,9 +159,11 @@ fun RichPageEditorScreen(
   var linkSnapshot by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
   var activeActionBlock by remember { mutableStateOf<RichBlock?>(null) }
   var showAiSheet by remember { mutableStateOf(false) }
+  var showInfographicStudio by remember { mutableStateOf(false) }
   var showShareSheet by remember { mutableStateOf(false) }
   var showCreateSubPage by remember { mutableStateOf(false) }
   var showDeleteDialog by remember { mutableStateOf(false) }
+  var showMindMapModePicker by remember { mutableStateOf(false) }
   var showTextColorRow by remember { mutableStateOf(false) }
   var showHighlightRow by remember { mutableStateOf(false) }
   var activeVideo by remember { mutableStateOf<CanvasVideoItem?>(null) }
@@ -433,6 +437,22 @@ fun RichPageEditorScreen(
                   text = { Text("NoteAI Assistant") },
                   leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
                   onClick = { showOverflowMenu = false; showAiSheet = true },
+                )
+                DropdownMenuItem(
+                  text = { Text("View as Mind Map") },
+                  leadingIcon = { Icon(Icons.Outlined.AccountTree, contentDescription = null, tint = Color(0xFF22D3EE)) },
+                  onClick = { showOverflowMenu = false; viewModel.viewPageAsMindMap() },
+                )
+                DropdownMenuItem(
+                  text = { Text("AI Generate Mind Map") },
+                  leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFFA78BFA)) },
+                  onClick = { showOverflowMenu = false; viewModel.aiGenerateMindMap() },
+                )
+                DropdownMenuItem(
+                  text = { Text("Generate Infographic") },
+                  leadingIcon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFF22D3EE)) },
+                  onClick = { showOverflowMenu = false; showInfographicStudio = true },
+                  modifier = Modifier.testTag("rich_menu_generate_infographic"),
                 )
                 DropdownMenuItem(
                   text = { Text("Share & Export") },
@@ -763,6 +783,11 @@ fun RichPageEditorScreen(
                   onToggleExpanded = { viewModel.toggleBlockExpanded(block.id) },
                   onUpdateTable = { viewModel.updateTableData(block.id, it) },
                   onUpdateMcq = { mcq, rec -> viewModel.updateMcqData(block.id, mcq, rec) },
+                  onUpdateCardGrid = { viewModel.updateCardGridData(block.id, it) },
+                  onUpdateStyledBox = { viewModel.updateStyledBoxData(block.id, it) },
+                  onUpdateMatrix = { viewModel.updateMatrixData(block.id, it) },
+                  onUpdateStepFlow = { viewModel.updateStepFlowData(block.id, it) },
+                  onUpdateMindMap = { viewModel.updateMindMapData(block.id, it) },
                   onOpenBlockMenu = { activeActionBlock = block },
                   onClickNoteLink = { targetId ->
                     val target = uiState.allNotesById[targetId]
@@ -948,11 +973,126 @@ fun RichPageEditorScreen(
               recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
           }
+          RichBlockType.MIND_MAP -> showMindMapModePicker = true
           else -> viewModel.addBlock(type)
         }
       },
       onDismiss = { showBlockMenu = false },
     )
+  }
+
+  if (showMindMapModePicker) {
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = { showMindMapModePicker = false },
+      title = { Text("Choose Diagram Mode") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(
+            onClick = {
+              showMindMapModePicker = false
+              viewModel.addMindMapBlock(com.example.data.model.MindMapLayoutMode.MIND_MAP_RADIAL)
+            },
+            modifier = Modifier.fillMaxWidth().testTag("mindmap_mode_radial"),
+          ) { Text("Radial Mind Map") }
+          OutlinedButton(
+            onClick = {
+              showMindMapModePicker = false
+              viewModel.addMindMapBlock(com.example.data.model.MindMapLayoutMode.MIND_MAP_LR)
+            },
+            modifier = Modifier.fillMaxWidth().testTag("mindmap_mode_lr"),
+          ) { Text("Left-to-Right Mind Map") }
+          OutlinedButton(
+            onClick = {
+              showMindMapModePicker = false
+              viewModel.addMindMapBlock(com.example.data.model.MindMapLayoutMode.FLOWCHART_TB)
+            },
+            modifier = Modifier.fillMaxWidth().testTag("mindmap_mode_flowchart"),
+          ) { Text("Top-to-Bottom Flowchart") }
+          TextButton(
+            onClick = {
+              showMindMapModePicker = false
+              viewModel.viewPageAsMindMap()
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) { Text("Auto-build from Page Headings & Bullets") }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showMindMapModePicker = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  uiState.previewMindMapData?.let { previewData ->
+    androidx.compose.ui.window.Dialog(
+      onDismissRequest = { viewModel.dismissMindMapPreview() },
+      properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+      Surface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(14.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = if (palette.isDark) Color(0xFF0C1528) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.45f)),
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (uiState.isGeneratingMindMap) "Generating with NoteAI Assistant…" else "Mind Map Preview",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = "Original page text stays untouched",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            if (uiState.isGeneratingMindMap) {
+              CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = Color(0xFF22D3EE))
+            }
+            IconButton(onClick = { viewModel.dismissMindMapPreview() }) {
+              Icon(Icons.Rounded.Close, contentDescription = "Close preview")
+            }
+          }
+          uiState.mindMapAiError?.let { err ->
+            Text(err, style = MaterialTheme.typography.bodySmall, color = Color(0xFFF59E0B))
+          }
+          com.example.ui.mindmap.InteractiveMindMapViewport(
+            data = previewData,
+            isEditing = true,
+            viewportHeight = 360.dp,
+            onUpdate = viewModel::updatePreviewMindMap,
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+          ) {
+            TextButton(onClick = { viewModel.aiGenerateMindMap(previewData.layoutMode) }) {
+              Text("AI Refine")
+            }
+            androidx.compose.material3.Button(
+              onClick = {
+                viewModel.insertPreviewMindMapAsBlock()
+                scope.launch { snackbarHostState.showSnackbar("Inserted Mind Map block into page.") }
+              },
+              modifier = Modifier.testTag("insert_mindmap_preview_btn"),
+            ) {
+              Text("Insert as Block")
+            }
+          }
+        }
+      }
+    }
   }
 
   activeActionBlock?.let { block ->
@@ -1126,10 +1266,32 @@ fun RichPageEditorScreen(
         copyToClipboard(context, "AI Response", text)
         scope.launch { snackbarHostState.showSnackbar("Copied to clipboard.") }
       },
+      onGenerateInfographic = {
+        showAiSheet = false
+        showInfographicStudio = true
+      },
       onDismiss = {
         showAiSheet = false
         viewModel.dismissAiSheet()
       },
+    )
+  }
+
+  if (showInfographicStudio) {
+    InfographicStudioDialog(
+      noteId = uiState.noteId,
+      noteTitle = uiState.title.ifBlank { "Untitled Page" },
+      noteText = RichPageJsonHelper.buildPlainText(uiState.document),
+      isLockedNote = uiState.isLocked || uiState.isVaultProtected,
+      preferredLanguageName = viewModel.languageName,
+      geminiAiService = viewModel.aiService,
+      noteRepository = viewModel.repository,
+      onOpenRichPage = { newId ->
+        showInfographicStudio = false
+        onNavigateToNote(newId)
+      },
+      onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+      onDismiss = { showInfographicStudio = false },
     )
   }
 

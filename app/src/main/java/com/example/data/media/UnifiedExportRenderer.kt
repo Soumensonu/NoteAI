@@ -43,6 +43,7 @@ import com.example.data.model.RichPageTheme
 import com.example.data.model.RichSpanStyle
 import com.example.data.model.RichTextAlign
 import com.example.ui.canvas.AppTextureBitmapStore
+import com.example.ui.canvas.CanvasInfographicShapes
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -422,80 +423,20 @@ object UnifiedExportRenderer {
       drawCanvasImage(canvas, img.imagePath, ox + img.x * scale, oy + img.y * scale, img.width * scale, img.height * scale)
     }
 
-    // 2. Vector shapes
+    // 2. Vector & infographic shapes
     content.shapes.forEach { shape ->
-      val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = parseColorSafe(shape.strokeColorHex, Color.parseColor("#0EA5E9"))
-        style = Paint.Style.STROKE
-        strokeWidth = (shape.strokeWidthDp * scale * 2.5f).coerceAtLeast(1.5f)
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-      }
-      val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = parseColorSafe(shape.fillColorHex, Color.parseColor("#0EA5E9"))
-        alpha = 60
-        style = Paint.Style.FILL
-      }
       val l = ox + shape.x * scale
       val t = oy + shape.y * scale
-      val w = shape.width * scale
-      val h = shape.height * scale
-      val r = l + w
-      val b = t + h
-      when (shape.kind) {
-        CanvasShapeKind.LINE -> canvas.drawLine(
-          if (shape.reversedX) r else l, if (shape.reversedY) b else t,
-          if (shape.reversedX) l else r, if (shape.reversedY) t else b, strokeP,
-        )
-        CanvasShapeKind.ARROW -> {
-          val sx = if (shape.reversedX) r else l
-          val sy = if (shape.reversedY) b else t
-          val ex = if (shape.reversedX) l else r
-          val ey = if (shape.reversedY) t else b
-          canvas.drawLine(sx, sy, ex, ey, strokeP)
-          val angle = atan2(ey - sy, ex - sx)
-          val head = (strokeP.strokeWidth * 4f).coerceIn(10f, 28f)
-          canvas.drawLine(ex, ey, ex - head * cos(angle - 0.5f), ey - head * sin(angle - 0.5f), strokeP)
-          canvas.drawLine(ex, ey, ex - head * cos(angle + 0.5f), ey - head * sin(angle + 0.5f), strokeP)
-        }
-        CanvasShapeKind.RECTANGLE -> {
-          val rf = RectF(l, t, r, b)
-          if (shape.isFilled) canvas.drawRoundRect(rf, 6f, 6f, fillP)
-          canvas.drawRoundRect(rf, 6f, 6f, strokeP)
-        }
-        CanvasShapeKind.OVAL -> {
-          val rf = RectF(l, t, r, b)
-          if (shape.isFilled) canvas.drawOval(rf, fillP)
-          canvas.drawOval(rf, strokeP)
-        }
-        CanvasShapeKind.TRIANGLE -> {
-          val p = Path().apply { moveTo(l + w / 2f, t); lineTo(r, b); lineTo(l, b); close() }
-          if (shape.isFilled) canvas.drawPath(p, fillP)
-          canvas.drawPath(p, strokeP)
-        }
-        CanvasShapeKind.DIAMOND -> {
-          val p = Path().apply { moveTo(l + w / 2f, t); lineTo(r, t + h / 2f); lineTo(l + w / 2f, b); lineTo(l, t + h / 2f); close() }
-          if (shape.isFilled) canvas.drawPath(p, fillP)
-          canvas.drawPath(p, strokeP)
-        }
-        CanvasShapeKind.STAR -> {
-          val p = Path()
-          val cx = l + w / 2f
-          val cy = t + h / 2f
-          val rxOuter = w / 2f
-          val ryOuter = h / 2f
-          for (i in 0 until 10) {
-            val ang = Math.toRadians((i * 36 - 90).toDouble())
-            val mult = if (i % 2 == 0) 1.0 else 0.44
-            val px = (cx + rxOuter * mult * cos(ang)).toFloat()
-            val py = (cy + ryOuter * mult * sin(ang)).toFloat()
-            if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
-          }
-          p.close()
-          if (shape.isFilled) canvas.drawPath(p, fillP)
-          canvas.drawPath(p, strokeP)
-        }
-      }
+      CanvasInfographicShapes.drawCanvasShapeAndroid(
+        canvas = canvas,
+        shape = shape,
+        left = l,
+        top = t,
+        width = shape.width * scale,
+        height = shape.height * scale,
+        scale = scale,
+        isDarkTheme = false,
+      )
     }
 
     // 3. Vector Ink Strokes
@@ -840,6 +781,71 @@ object UnifiedExportRenderer {
                 val tocText = "Table of Contents\n" + hs.joinToString("\n") { "• ${it.text.ifBlank { it.type.label }}" }
                 addText(tocText, 10f, boxBg = pal.cardBg, leftBarColor = pal.accent)
               }
+            }
+            RichBlockType.CARD_GRID -> {
+              val grid = block.cardGrid ?: return@forEach
+              val isDarkPal = pal.bg != Color.WHITE
+              val h = VisualBlockCanvasRenderer.measureCardGrid(grid, width, scale)
+              out.add(
+                object : RenderItem(12f * scale) {
+                  override fun height(): Float = h
+                  override fun draw(canvas: Canvas, x: Float, y: Float) {
+                    VisualBlockCanvasRenderer.drawCardGrid(canvas, x, y, width, scale, grid, isDarkPal, pal.textPrimary, pal.textSecondary)
+                  }
+                },
+              )
+            }
+            RichBlockType.STYLED_BOX -> {
+              val box = block.styledBox ?: return@forEach
+              val isDarkPal = pal.bg != Color.WHITE
+              val h = VisualBlockCanvasRenderer.measureStyledBox(box, width, scale)
+              out.add(
+                object : RenderItem(12f * scale) {
+                  override fun height(): Float = h
+                  override fun draw(canvas: Canvas, x: Float, y: Float) {
+                    VisualBlockCanvasRenderer.drawStyledBox(canvas, x, y, width, scale, box, isDarkPal, pal.textPrimary, pal.textSecondary)
+                  }
+                },
+              )
+            }
+            RichBlockType.MATRIX_2X2 -> {
+              val mx = block.matrix ?: return@forEach
+              val isDarkPal = pal.bg != Color.WHITE
+              val h = VisualBlockCanvasRenderer.measureMatrix2x2(mx, width, scale)
+              out.add(
+                object : RenderItem(12f * scale) {
+                  override fun height(): Float = h
+                  override fun draw(canvas: Canvas, x: Float, y: Float) {
+                    VisualBlockCanvasRenderer.drawMatrix2x2(canvas, x, y, width, scale, mx, isDarkPal, pal.textPrimary)
+                  }
+                },
+              )
+            }
+            RichBlockType.STEP_FLOW -> {
+              val sf = block.stepFlow ?: return@forEach
+              val isDarkPal = pal.bg != Color.WHITE
+              val h = VisualBlockCanvasRenderer.measureStepFlow(sf, width, scale)
+              out.add(
+                object : RenderItem(12f * scale) {
+                  override fun height(): Float = h
+                  override fun draw(canvas: Canvas, x: Float, y: Float) {
+                    VisualBlockCanvasRenderer.drawStepFlow(canvas, x, y, width, scale, sf, isDarkPal, pal.textPrimary, pal.textSecondary)
+                  }
+                },
+              )
+            }
+            RichBlockType.MIND_MAP -> {
+              val mm = block.mindMap ?: return@forEach
+              val isDarkPal = pal.bg != Color.WHITE
+              val h = MindMapCanvasRenderer.measureHeight(mm, width, scale)
+              out.add(
+                object : RenderItem(12f * scale) {
+                  override fun height(): Float = h
+                  override fun draw(canvas: Canvas, x: Float, y: Float) {
+                    MindMapCanvasRenderer.draw(canvas, x, y, width, scale, mm, isDarkPal, pal.textPrimary, pal.textSecondary)
+                  }
+                },
+              )
             }
             RichBlockType.TEXT -> {
               if (block.text.isNotBlank()) addText(spanned, 11f, align = block.textAlign, gap = 7f * scale)

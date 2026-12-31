@@ -25,7 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
@@ -132,6 +136,14 @@ private val basicBlockEntries = listOf(
   BlockMenuEntry(RichBlockType.TOC, "Auto-generated headings index", Icons.Outlined.Toc),
 )
 
+private val visualBlockEntries = listOf(
+  BlockMenuEntry(RichBlockType.CARD_GRID, "Responsive 1–3 col bento cards", Icons.Outlined.Dashboard),
+  BlockMenuEntry(RichBlockType.STYLED_BOX, "Solid, dashed, gradient & 3D box", Icons.Outlined.Layers),
+  BlockMenuEntry(RichBlockType.MATRIX_2X2, "4-quadrant labeled priority grid", Icons.Outlined.GridView),
+  BlockMenuEntry(RichBlockType.STEP_FLOW, "Connected pills & 3D stack flow", Icons.Outlined.AccountTree),
+  BlockMenuEntry(RichBlockType.MIND_MAP, "Interactive radial mind map & flowchart", Icons.Outlined.AccountTree),
+)
+
 private val studyBlockEntries = listOf(
   BlockMenuEntry(RichBlockType.TABLE, "Editable grid with header row", Icons.Outlined.TableChart),
   BlockMenuEntry(RichBlockType.MCQ, "4-option practice quiz card", Icons.Outlined.Quiz),
@@ -179,6 +191,13 @@ fun RichPageBlockMenuSheet(
         item { SectionHeaderLabel("BASIC") }
         items(basicBlockEntries) { entry ->
           BlockMenuRow(entry = entry, accent = Color(0xFF22D3EE)) { onSelectType(entry.type) }
+        }
+        item {
+          Spacer(Modifier.height(10.dp))
+          SectionHeaderLabel("VISUAL & LAYOUT")
+        }
+        items(visualBlockEntries) { entry ->
+          BlockMenuRow(entry = entry, accent = Color(0xFF38BDF8)) { onSelectType(entry.type) }
         }
         item {
           Spacer(Modifier.height(10.dp))
@@ -743,6 +762,7 @@ fun RichPageAiSheet(
   onQuickPrompt: (String) -> Unit,
   onInsertAsBlock: () -> Unit,
   onCopy: (String) -> Unit,
+  onGenerateInfographic: (() -> Unit)? = null,
   onDismiss: () -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -771,17 +791,26 @@ fun RichPageAiSheet(
         )
       }
 
-      if (!isAiConfigured) {
-        Text(
-          text = "Add your Gemini API key in Settings → Gemini AI to use Ask AI inside Rich Pages.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      } else {
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        if (onGenerateInfographic != null) {
+          FilterChip(
+            selected = true,
+            onClick = { onGenerateInfographic() },
+            label = { Text("Turn into Infographic") },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+            },
+            modifier = Modifier.testTag("rich_ai_turn_into_infographic_chip"),
+          )
+        }
+        if (isAiConfigured) {
           listOf(
             "Explain clearly",
             "Summarize in 5 bullets",
@@ -795,6 +824,14 @@ fun RichPageAiSheet(
             )
           }
         }
+      }
+      if (!isAiConfigured) {
+        Text(
+          text = "Add your Gemini API key in Settings → Gemini AI to use Ask AI inside Rich Pages.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,

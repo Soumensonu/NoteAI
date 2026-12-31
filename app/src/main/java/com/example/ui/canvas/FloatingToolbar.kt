@@ -44,17 +44,22 @@ import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.FormatColorFill
 import androidx.compose.material.icons.outlined.Gesture
 import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Hexagon
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.LinearScale
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.outlined.Polyline
+import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Brush
@@ -149,6 +154,8 @@ fun FloatingToolbar(
   isLassoMode: Boolean = false,
   selectionMode: SelectionMode = SelectionMode.FREEHAND,
   isTapMultiSelect: Boolean = false,
+  snapToGridEnabled: Boolean = false,
+  angleSnapEnabled: Boolean = false,
   isPointerMode: Boolean = false,
   laserColorHex: String = "#FF2D55",
   layerCount: Int = 3,
@@ -173,6 +180,8 @@ fun FloatingToolbar(
   onToggleLassoMode: () -> Unit = {},
   onSelectSelectionMode: (SelectionMode) -> Unit = {},
   onToggleTapMultiSelect: () -> Unit = {},
+  onToggleSnapToGrid: () -> Unit = {},
+  onToggleAngleSnap: () -> Unit = {},
   onOpenTablePicker: () -> Unit = {},
   onOpenVideoPicker: () -> Unit = {},
   onTogglePointerMode: () -> Unit = {},
@@ -376,6 +385,95 @@ fun FloatingToolbar(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
+
+          // Compact Snap toggles row (default OFF so freehand stays natural)
+          Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = if (snapToGridEnabled) Color(0xFF06B6D4).copy(alpha = if (isDark) 0.24f else 0.14f) else Color.Transparent,
+              border = BorderStroke(
+                width = if (snapToGridEnabled) 1.3.dp else 1.dp,
+                color = if (snapToGridEnabled) Color(0xFF22D3EE) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+              ),
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(50))
+                .clickable {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onToggleSnapToGrid()
+                  showToolToast(
+                    if (!snapToGridEnabled) "Snap to Grid: On" else "Snap to Grid: Off",
+                    Icons.Outlined.GridOn,
+                  )
+                }
+                .semantics { contentDescription = if (snapToGridEnabled) "Snap to Grid enabled" else "Snap to Grid disabled" }
+                .testTag("snap_to_grid_toggle"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.GridOn,
+                  contentDescription = null,
+                  tint = if (snapToGridEnabled) Color(0xFF22D3EE) else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = "Snap Grid",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = if (snapToGridEnabled) FontWeight.Bold else FontWeight.Medium,
+                  color = if (snapToGridEnabled) Color(0xFF0EA5E9) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = if (angleSnapEnabled) Color(0xFF8B5CF6).copy(alpha = if (isDark) 0.24f else 0.14f) else Color.Transparent,
+              border = BorderStroke(
+                width = if (angleSnapEnabled) 1.3.dp else 1.dp,
+                color = if (angleSnapEnabled) Color(0xFF8B5CF6) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+              ),
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(50))
+                .clickable {
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  onToggleAngleSnap()
+                  showToolToast(
+                    if (!angleSnapEnabled) "Angle Snap (0°/45°/90°): On" else "Angle Snap: Off",
+                    Icons.Outlined.Straighten,
+                  )
+                }
+                .semantics { contentDescription = if (angleSnapEnabled) "Angle Snap enabled" else "Angle Snap disabled" }
+                .testTag("angle_snap_toggle"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Straighten,
+                  contentDescription = null,
+                  tint = if (angleSnapEnabled) Color(0xFF8B5CF6) else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = "Angle 0°/45°/90°",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = if (angleSnapEnabled) FontWeight.Bold else FontWeight.Medium,
+                  color = if (angleSnapEnabled) Color(0xFF8B5CF6) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
         }
       }
     }
@@ -439,21 +537,42 @@ fun FloatingToolbar(
           verticalArrangement = Arrangement.spacedBy(4.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+          val basicShapes = remember { CanvasShapeKind.entries.filter { !it.isInfographic } }
+          val infoShapes = remember { CanvasShapeKind.entries.filter { it.isInfographic && !it.isMindMapStamp } }
+          val mindMapStamps = remember { CanvasShapeKind.entries.filter { it.isMindMapStamp } }
+
+          fun iconForShape(kind: CanvasShapeKind) = when (kind) {
+            CanvasShapeKind.LINE -> Icons.Outlined.HorizontalRule
+            CanvasShapeKind.ARROW -> Icons.Outlined.NorthEast
+            CanvasShapeKind.RECTANGLE -> Icons.Outlined.CropSquare
+            CanvasShapeKind.OVAL -> Icons.Outlined.Circle
+            CanvasShapeKind.TRIANGLE -> Icons.Outlined.ChangeHistory
+            CanvasShapeKind.DIAMOND -> Icons.Outlined.Category
+            CanvasShapeKind.STAR -> Icons.Outlined.StarOutline
+            CanvasShapeKind.GRADIENT_BOX -> Icons.Outlined.RoundedCorner
+            CanvasShapeKind.PILL_CARD -> Icons.Outlined.LinearScale
+            CanvasShapeKind.DASHED_BOX -> Icons.Outlined.CropSquare
+            CanvasShapeKind.DASHED_CIRCLE -> Icons.Outlined.Circle
+            CanvasShapeKind.BOX_3D -> Icons.Outlined.ViewInAr
+            CanvasShapeKind.CYLINDER_3D -> Icons.Outlined.Layers
+            CanvasShapeKind.HEXAGON -> Icons.Outlined.Hexagon
+            CanvasShapeKind.CURVED_CONNECTOR -> Icons.Outlined.Gesture
+            CanvasShapeKind.DOTTED_CONNECTOR -> Icons.Outlined.MoreHoriz
+            CanvasShapeKind.MM_CENTRAL -> Icons.Outlined.Circle
+            CanvasShapeKind.MM_BRANCH -> Icons.Outlined.RoundedCorner
+            CanvasShapeKind.MM_PROCESS -> Icons.Outlined.CropSquare
+            CanvasShapeKind.MM_DECISION -> Icons.Outlined.Category
+            CanvasShapeKind.MM_TERMINAL -> Icons.Outlined.LinearScale
+          }
+
+          // Row 1: Basic Shapes
           Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            CanvasShapeKind.entries.forEach { kind ->
-              val icon = when (kind) {
-                CanvasShapeKind.LINE -> Icons.Outlined.HorizontalRule
-                CanvasShapeKind.ARROW -> Icons.Outlined.NorthEast
-                CanvasShapeKind.RECTANGLE -> Icons.Outlined.CropSquare
-                CanvasShapeKind.OVAL -> Icons.Outlined.Circle
-                CanvasShapeKind.TRIANGLE -> Icons.Outlined.ChangeHistory
-                CanvasShapeKind.DIAMOND -> Icons.Outlined.Category
-                CanvasShapeKind.STAR -> Icons.Outlined.StarOutline
-              }
+            basicShapes.forEach { kind ->
+              val icon = iconForShape(kind)
               val selected = selectedShapeKind == kind
               ToolIconButton(
                 label = kind.displayName,
@@ -483,6 +602,106 @@ fun FloatingToolbar(
               onLongPressHint = { showToolToast("Toggle Shape Fill", Icons.Outlined.FormatColorFill) },
               testTag = "shape_fill_toggle",
             )
+          }
+
+          // Row 2: Infographic Cards, 3D Shapes & Smart Connectors
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            infoShapes.forEach { kind ->
+              val icon = iconForShape(kind)
+              val selected = selectedShapeKind == kind
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) Color(0xFF8B5CF6).copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = androidx.compose.foundation.BorderStroke(
+                  width = if (selected) 1.4.dp else 0.8.dp,
+                  color = if (selected) Color(0xFF22D3EE) else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable {
+                    showToolToast("Infographic: ${kind.displayName}", icon)
+                    onSelectShapeKind(kind)
+                  }
+                  .testTag("shape_kind_${kind.name.lowercase()}"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(
+                    imageVector = icon,
+                    contentDescription = kind.displayName,
+                    tint = if (selected) Color(0xFF22D3EE) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text = kind.displayName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+          }
+
+          // Row 3: Mind Map / Flow Stamps (tap '+' handle on any placed node to spawn connected child!)
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Text(
+              text = "Flow:",
+              style = MaterialTheme.typography.labelSmall,
+              color = Color(0xFF22D3EE),
+              modifier = Modifier.padding(start = 2.dp, end = 2.dp),
+            )
+            mindMapStamps.forEach { kind ->
+              val icon = iconForShape(kind)
+              val selected = selectedShapeKind == kind
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) Color(0xFF06B6D4).copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = androidx.compose.foundation.BorderStroke(
+                  width = if (selected) 1.4.dp else 0.8.dp,
+                  color = if (selected) Color(0xFF22D3EE) else Color(0xFF8B5CF6).copy(alpha = 0.4f),
+                ),
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable {
+                    showToolToast("Mind Map: ${kind.displayName}", icon)
+                    onSelectShapeKind(kind)
+                  }
+                  .testTag("shape_kind_${kind.name.lowercase()}"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(
+                    imageVector = icon,
+                    contentDescription = kind.displayName,
+                    tint = if (selected) Color(0xFF22D3EE) else Color(0xFFA78BFA),
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text = kind.displayName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
           }
           Row(
             verticalAlignment = Alignment.CenterVertically,

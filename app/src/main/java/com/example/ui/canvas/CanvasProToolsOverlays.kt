@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,8 +32,11 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material3.Icon
@@ -82,6 +87,7 @@ import androidx.ink.brush.compose.createWithComposeColor
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
+import com.example.data.model.PaperTemplate
 import com.example.ui.components.parseHexColor
 import com.example.ui.theme.LocalNoteAiVisuals
 import kotlin.math.PI
@@ -549,6 +555,9 @@ fun LassoSelectionOverlay(
   selection: LassoSelectionState,
   selectionMode: SelectionMode = SelectionMode.FREEHAND,
   isTapMultiSelect: Boolean = false,
+  paperTemplate: PaperTemplate = PaperTemplate.BLANK,
+  snapToGridEnabled: Boolean = false,
+  angleSnapEnabled: Boolean = false,
   onLassoLoopComplete: (List<Offset>) -> Unit,
   onRectSelectComplete: (Rect) -> Unit = { rect ->
     onLassoLoopComplete(
@@ -569,6 +578,9 @@ fun LassoSelectionOverlay(
   onDeleteSelection: () -> Unit,
   onClearSelection: () -> Unit,
   onAskCircleAi: () -> Unit = {},
+  onConvertToText: () -> Unit = {},
+  onSaveAsImage: () -> Unit = {},
+  onStyleSelectedShape: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   var loopPoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
@@ -578,17 +590,24 @@ fun LassoSelectionOverlay(
   var showColorRow by remember { mutableStateOf(false) }
   var dragAccum by remember { mutableStateOf(Offset.Zero) }
   var lastRotateAngle by remember { mutableFloatStateOf(0f) }
+  var cumulativeRotateDeg by remember { mutableFloatStateOf(0f) }
+  var activeSnapGuide by remember { mutableStateOf<CanvasSelectionSnapHelper.SnapGuide?>(null) }
   var tooltipHint by remember { mutableStateOf<String?>(null) }
   var tooltipNonce by remember { mutableLongStateOf(0L) }
 
   val density = LocalDensity.current
   val haptics = LocalHapticFeedback.current
   val isDark = LocalNoteAiVisuals.current.isDark
+  val gridSpec = remember(paperTemplate, density, snapToGridEnabled) {
+    if (snapToGridEnabled) CanvasSelectionSnapHelper.gridSpecFor(paperTemplate, density) else null
+  }
 
   val curOnLoop by rememberUpdatedState(onLassoLoopComplete)
   val curOnRect by rememberUpdatedState(onRectSelectComplete)
   val curOnTap by rememberUpdatedState(onTapSelect)
   val curMultiSelect by rememberUpdatedState(isTapMultiSelect)
+  val curGridSpec by rememberUpdatedState(gridSpec)
+  val curAngleSnap by rememberUpdatedState(angleSnapEnabled)
 
   // High-contrast dashed border backing tuned for both Light paper and Dark glass themes
   val contrastBackingColor = if (isDark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.30f)
@@ -606,6 +625,7 @@ fun LassoSelectionOverlay(
     rectStart = null
     rectCurrent = null
     polygonPoints = emptyList()
+    activeSnapGuide = null
     showColorRow = false
   }
 
@@ -656,11 +676,15 @@ fun LassoSelectionOverlay(
                     if (!selection.isEmpty && selection.bounds?.contains(pos) == false) {
                       onClearSelection()
                     }
-                    rectStart = pos
-                    rectCurrent = pos
+                    val (snappedStart, guide) = CanvasSelectionSnapHelper.snapPointToGrid(pos, curGridSpec)
+                    activeSnapGuide = guide
+                    rectStart = snappedStart
+                    rectCurrent = snappedStart
                   },
                   onDrag = { change, _ ->
-                    rectCurrent = change.position
+                    val (snappedEnd, guide) = CanvasSelectionSnapHelper.snapPointToGrid(change.position, curGridSpec)
+                    activeSnapGuide = guide
+                    rectCurrent = snappedEnd
                     change.consume()
                   },
                   onDragEnd = {
@@ -668,6 +692,7 @@ fun LassoSelectionOverlay(
                     val e = rectCurrent
                     rectStart = null
                     rectCurrent = null
+                    activeSnapGuide = null
                     if (s != null && e != null) {
                       val left = min(s.x, e.x)
                       val top = min(s.y, e.y)
@@ -681,6 +706,7 @@ fun LassoSelectionOverlay(
                   onDragCancel = {
                     rectStart = null
                     rectCurrent = null
+                    activeSnapGuide = null
                   },
                 )
               }
@@ -696,13 +722,35 @@ fun LassoSelectionOverlay(
                     if (hypot(pos.x - first.x, pos.y - first.y) <= closeVertexRadiusPx) {
                       val closed = polygonPoints
                       polygonPoints = emptyList()
+                      activeSnapGuide = null
                       haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                       curOnLoop(closed)
                       return@detectTapGestures
                     }
                   }
+                  var nextPoint = pos
+                  var guide: CanvasSelectionSnapHelper.SnapGuide? = null
+                  if (curAngleSnap && polygonPoints.isNotEmpty()) {
+                    val (anglePt, snappedDeg) = CanvasSelectionSnapHelper.snapEdgeAngle(polygonPoints.last(), nextPoint)
+                    if (snappedDeg != null) {
+                      nextPoint = anglePt
+                      guide = CanvasSelectionSnapHelper.SnapGuide(angleDegLabel = snappedDeg)
+                    }
+                  }
+                  if (curGridSpec != null) {
+                    val (gridPt, gridGuide) = CanvasSelectionSnapHelper.snapPointToGrid(nextPoint, curGridSpec)
+                    if (gridGuide != null) {
+                      nextPoint = gridPt
+                      guide = CanvasSelectionSnapHelper.SnapGuide(
+                        verticalX = gridGuide.verticalX,
+                        horizontalY = gridGuide.horizontalY,
+                        angleDegLabel = guide?.angleDegLabel,
+                      )
+                    }
+                  }
+                  activeSnapGuide = guide
                   haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  polygonPoints = polygonPoints + pos
+                  polygonPoints = polygonPoints + nextPoint
                 }
               }
 
@@ -957,6 +1005,49 @@ fun LassoSelectionOverlay(
       }
     }
 
+    // Snap to Grid / Angle Snap subtle cyan guide lines & readout pill
+    val guide = activeSnapGuide
+    if (guide != null && guide.hasAny) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+        guide.verticalX?.let { vx ->
+          drawLine(
+            color = brightCyan.copy(alpha = 0.72f),
+            start = Offset(vx, 0f),
+            end = Offset(vx, size.height),
+            strokeWidth = 1.4.dp.toPx(),
+            pathEffect = dash,
+          )
+        }
+        guide.horizontalY?.let { hy ->
+          drawLine(
+            color = brightCyan.copy(alpha = 0.72f),
+            start = Offset(0f, hy),
+            end = Offset(size.width, hy),
+            strokeWidth = 1.4.dp.toPx(),
+            pathEffect = dash,
+          )
+        }
+      }
+      guide.angleDegLabel?.let { deg ->
+        Surface(
+          modifier = Modifier.align(Alignment.TopEnd).padding(top = 78.dp, end = 16.dp),
+          shape = RoundedCornerShape(50),
+          color = Color(0xFF0B1325).copy(alpha = 0.92f),
+          border = BorderStroke(1.dp, brightCyan.copy(alpha = 0.7f)),
+          shadowElevation = 6.dp,
+        ) {
+          Text(
+            text = "Snap $deg°",
+            color = Color(0xFF67E8F9),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+    }
+
     // Active selection dashed bounding box & floating action bar (shared by ALL 4 modes)
     val b = selection.bounds
     if (selection.hasSelectionOrBounds && b != null) {
@@ -1016,17 +1107,33 @@ fun LassoSelectionOverlay(
           Modifier
             .offset { IntOffset(boxLeft.roundToInt(), boxTop.roundToInt()) }
             .size(width = with(density) { boxW.toDp() }, height = with(density) { boxH.toDp() })
-            .pointerInput(selection) {
+            .pointerInput(selection, snapToGridEnabled, paperTemplate) {
               detectDragGestures(
-                onDragStart = { dragAccum = Offset.Zero },
+                onDragStart = {
+                  dragAccum = Offset.Zero
+                  activeSnapGuide = null
+                },
                 onDrag = { change, drag ->
                   change.consume()
                   dragAccum += drag
+                  val liveRect = Rect(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH)
+                  val (_, g) = CanvasSelectionSnapHelper.snapRectDeltaToGrid(liveRect, curGridSpec)
+                  activeSnapGuide = g
                   onMoveSelection(drag.x, drag.y, false)
                 },
                 onDragEnd = {
+                  val liveRect = Rect(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH)
+                  val (snapDelta, _) = CanvasSelectionSnapHelper.snapRectDeltaToGrid(liveRect, curGridSpec)
+                  if (snapDelta != Offset.Zero) {
+                    onMoveSelection(snapDelta.x, snapDelta.y, false)
+                  }
                   dragAccum = Offset.Zero
+                  activeSnapGuide = null
                   onMoveSelection(0f, 0f, true)
+                },
+                onDragCancel = {
+                  dragAccum = Offset.Zero
+                  activeSnapGuide = null
                 },
               )
             },
@@ -1073,12 +1180,13 @@ fun LassoSelectionOverlay(
               }
               .size(48.dp)
               .semantics { contentDescription = "Rotate selection" }
-              .pointerInput(selection.totalCount, centerX, centerY) {
+              .pointerInput(selection.totalCount, centerX, centerY, angleSnapEnabled) {
                 detectDragGestures(
                   onDragStart = { startOffset ->
                     val absX = (centerX - knobSizePx / 2f) + startOffset.x
                     val absY = (boxTop - rotOffsetPx) + startOffset.y
                     lastRotateAngle = atan2(absY - centerY, absX - centerX)
+                    cumulativeRotateDeg = 0f
                   },
                   onDrag = { change, _ ->
                     change.consume()
@@ -1087,12 +1195,32 @@ fun LassoSelectionOverlay(
                     val currentAngle = atan2(absY - centerY, absX - centerX)
                     val deltaRad = currentAngle - lastRotateAngle
                     lastRotateAngle = currentAngle
-                    val deltaDeg = (deltaRad * (180.0 / PI)).toFloat()
-                    if (deltaDeg.isFinite() && abs(deltaDeg) < 45f) {
-                      onRotateSelection(deltaDeg, false)
+                    val rawDeltaDeg = (deltaRad * (180.0 / PI)).toFloat()
+                    if (rawDeltaDeg.isFinite() && abs(rawDeltaDeg) < 45f) {
+                      val prevCumulative = cumulativeRotateDeg
+                      cumulativeRotateDeg += rawDeltaDeg
+                      if (curAngleSnap) {
+                        val (snappedTotal, label) = CanvasSelectionSnapHelper.snapRotationAngle(cumulativeRotateDeg)
+                        if (label != null) {
+                          activeSnapGuide = CanvasSelectionSnapHelper.SnapGuide(angleDegLabel = label)
+                          onRotateSelection(snappedTotal - prevCumulative, false)
+                          cumulativeRotateDeg = snappedTotal
+                        } else {
+                          activeSnapGuide = null
+                          onRotateSelection(rawDeltaDeg, false)
+                        }
+                      } else {
+                        onRotateSelection(rawDeltaDeg, false)
+                      }
                     }
                   },
-                  onDragEnd = { onRotateSelection(0f, true) },
+                  onDragEnd = {
+                    activeSnapGuide = null
+                    onRotateSelection(0f, true)
+                  },
+                  onDragCancel = {
+                    activeSnapGuide = null
+                  },
                 )
               }
               .testTag("lasso_rotate_handle"),
@@ -1174,7 +1302,9 @@ fun LassoSelectionOverlay(
             }
           } else {
             Row(
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 2.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(
@@ -1225,7 +1355,45 @@ fun LassoSelectionOverlay(
                   )
                 }
               }
+              SelectionActionIcon(
+                icon = Icons.Outlined.TextFields,
+                label = "Convert to Text",
+                tint = Color(0xFF67E8F9),
+                onClick = onConvertToText,
+                onLongPressHint = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  tooltipHint = "Convert to Text"
+                  tooltipNonce++
+                },
+                testTag = "lasso_convert_text_btn",
+              )
+              SelectionActionIcon(
+                icon = Icons.Outlined.Image,
+                label = "Save as Image",
+                tint = Color(0xFFA78BFA),
+                onClick = onSaveAsImage,
+                onLongPressHint = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  tooltipHint = "Save as Image"
+                  tooltipNonce++
+                },
+                testTag = "lasso_save_image_btn",
+              )
               if (!selection.isEmpty) {
+                if (selection.shapeIds.isNotEmpty() && onStyleSelectedShape != null) {
+                  SelectionActionIcon(
+                    icon = Icons.Outlined.Tune,
+                    label = "Style",
+                    tint = Color(0xFF22D3EE),
+                    onClick = onStyleSelectedShape,
+                    onLongPressHint = {
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      tooltipHint = "Style shape"
+                      tooltipNonce++
+                    },
+                    testTag = "lasso_shape_style_btn",
+                  )
+                }
                 SelectionActionIcon(
                   icon = Icons.Outlined.ContentCopy,
                   label = "Duplicate",
