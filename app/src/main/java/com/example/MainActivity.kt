@@ -294,21 +294,27 @@ class MainActivity : AppCompatActivity() {
             startInTextMode: Boolean = false,
             startInAudioSheet: Boolean = false,
           ) {
+            if (noteId.isBlank()) return
             rootScope.launch {
-              val target = withContext(Dispatchers.IO) {
-                appContainer.noteRepository.getNoteById(noteId)
-              }
-              if (target?.isRichPage == true) {
-                navController.navigate(RichPageEditorRoute(noteId = noteId, startInEditMode = startInEditMode))
-              } else {
-                navController.navigate(
-                  DrawingCanvasRoute(
-                    noteId = noteId,
-                    startInEditMode = startInEditMode,
-                    startInTextMode = startInTextMode,
-                    startInAudioSheet = startInAudioSheet,
+              val target = runCatching {
+                withContext(Dispatchers.IO) {
+                  appContainer.noteRepository.getNoteById(noteId)
+                }
+              }.getOrNull() ?: return@launch
+              if (target.isTrashed) return@launch
+              runCatching {
+                if (target.isRichPage) {
+                  navController.navigate(RichPageEditorRoute(noteId = noteId, startInEditMode = startInEditMode))
+                } else {
+                  navController.navigate(
+                    DrawingCanvasRoute(
+                      noteId = noteId,
+                      startInEditMode = startInEditMode,
+                      startInTextMode = startInTextMode,
+                      startInAudioSheet = startInAudioSheet,
+                    )
                   )
-                )
+                }
               }
             }
           }

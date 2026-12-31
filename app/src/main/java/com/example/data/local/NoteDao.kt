@@ -118,6 +118,9 @@ interface NoteDao {
   @Query("SELECT * FROM notes WHERE parent_note_id = :parentNoteId AND is_trashed = 0 ORDER BY created_at ASC")
   fun observeChildNotes(parentNoteId: String): Flow<List<NoteEntity>>
 
+  @Query("UPDATE notes SET parent_note_id = NULL, updated_at = :updatedAt WHERE parent_note_id = :parentNoteId")
+  suspend fun detachChildNotes(parentNoteId: String, updatedAt: Long)
+
   @Query("UPDATE notes SET is_trashed = 1, trashed_at = :trashedAt, is_pinned = 0, reminder_at = NULL, updated_at = :trashedAt WHERE id = :noteId")
   suspend fun moveNoteToTrash(noteId: String, trashedAt: Long)
 

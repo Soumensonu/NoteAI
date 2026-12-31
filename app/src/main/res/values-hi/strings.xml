@@ -196,4 +196,6 @@
     <string name="vault_open_action">वॉल्ट खोलें</string>
     <string name="vault_moved_snackbar">गोपनीय वॉल्ट में ले जाया गया</string>
     <string name="vault_restored_snackbar">गोपनीय वॉल्ट से वापस लाया गया</string>
+    <string name="canvas_stroke_stabilization">स्ट्रोक स्थिरीकरण</string>
+    <string name="canvas_stroke_stabilization_hint" formatted="false">कांपते हाथों की लिखावट को स्मूथ करता है (0% = कच्चा, 100% = अल्ट्रा-स्मूथ)</string>
 </resources>

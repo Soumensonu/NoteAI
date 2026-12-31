@@ -3,6 +3,7 @@ package com.example.ui.canvas
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.util.Base64
+import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.ink.brush.Brush
@@ -43,6 +44,11 @@ import com.example.data.model.CanvasVideoItem
 import com.example.data.model.CategoryHierarchyHelper
 import com.example.data.model.CategoryItem
 import com.example.data.model.AppLanguage
+import com.example.data.model.RichPageJsonHelper
+import com.example.data.model.RichSpanEngine
+import com.example.data.model.RichSpanStyle
+import com.example.data.model.RichTextAlign
+import com.example.data.model.SimpleNoteRichData
 import com.example.data.model.FavoritePenPreset
 import com.example.data.model.InkTool
 import com.example.data.model.NoteItem
@@ -105,6 +111,8 @@ data class DrawingUiState(
   val isExportingPdf: Boolean = false,
   val isTextMode: Boolean = false,
   val bodyText: String = "",
+  val bodySpans: List<RichSpanStyle> = emptyList(),
+  val bodyTextAlign: RichTextAlign = RichTextAlign.LEFT,
   val checklist: List<ChecklistItem> = emptyList(),
   val autoMoveCompleted: Boolean = true,
   val imagePaths: List<String> = emptyList(),
@@ -141,6 +149,8 @@ data class DrawingUiState(
   val isRulerActive: Boolean = false,
   val rulerState: RulerState = RulerState(),
   val isLassoMode: Boolean = false,
+  val selectionMode: SelectionMode = SelectionMode.FREEHAND,
+  val isTapMultiSelect: Boolean = false,
   val lassoSelection: LassoSelectionState = LassoSelectionState(),
   val isTablePickerOpen: Boolean = false,
   val activeVideoToPlay: CanvasVideoItem? = null,
@@ -366,6 +376,7 @@ class DrawingViewModel(
       val storedPages = noteRepository.getNotePageCount(noteId)
       val totalPages = maxOf(1, storedPages, pdfPages)
       val loadedBody = note?.bodyText.orEmpty()
+      val loadedRich = RichPageJsonHelper.parseSimpleRichData(note?.richPageJson, loadedBody.length)
       val loadedChecklist = NoteContentJsonHelper.parseChecklist(note?.checklistJson)
       val loadedImages = NoteContentJsonHelper.parseImagePaths(note?.imagePathsJson)
 
@@ -376,6 +387,8 @@ class DrawingViewModel(
       _uiState.update {
         it.copy(
           bodyText = loadedBody,
+          bodySpans = loadedRich.spans,
+          bodyTextAlign = loadedRich.textAlign,
           checklist = loadedChecklist,
           imagePaths = loadedImages,
           reminderAt = note?.reminderAt,
@@ -1183,6 +1196,42 @@ class DrawingViewModel(
     _uiState.update { it.copy(lassoSelection = LassoSelectionState()) }
   }
 
+  fun selectSelectionMode(mode: SelectionMode) {
+    _uiState.update { it.copy(selectionMode = mode, isLassoMode = true) }
+  }
+
+  fun toggleTapMultiSelect() {
+    _uiState.update { it.copy(isTapMultiSelect = !it.isTapMultiSelect) }
+  }
+
+  private fun computeSelectionBounds(
+    state: DrawingUiState,
+    strokeIdxs: Set<Int>,
+    shapeIds: Set<String>,
+    textIds: Set<String>,
+    imgIds: Set<String>,
+    tblIds: Set<String>,
+  ): Rect? {
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    fun expand(r: Rect) {
+      if (r.left < minX) minX = r.left
+      if (r.top < minY) minY = r.top
+      if (r.right > maxX) maxX = r.right
+      if (r.bottom > maxY) maxY = r.bottom
+    }
+    strokeIdxs.forEach { idx ->
+      state.strokes.getOrNull(idx)?.let { strokeBounds(it)?.let(::expand) }
+    }
+    state.shapes.forEach { if (it.id in shapeIds) expand(Rect(it.x, it.y, it.x + it.width, it.y + it.height)) }
+    state.textBoxes.forEach { if (it.id in textIds) expand(Rect(it.x, it.y, it.x + it.width, it.y + it.height)) }
+    state.canvasImages.forEach { if (it.id in imgIds) expand(Rect(it.x, it.y, it.x + it.width, it.y + it.height)) }
+    state.tables.forEach { if (it.id in tblIds) expand(Rect(it.x, it.y, it.x + it.width, it.y + it.height)) }
+    return if (minX.isFinite() && minY.isFinite()) Rect(minX, minY, maxX, maxY) else null
+  }
+
   fun performLassoSelection(polygon: List<Offset>) {
     val state = _uiState.value
     val unlockedVisibleLayers = state.layers.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
@@ -1191,80 +1240,269 @@ class DrawingViewModel(
     val textIds = mutableSetOf<String>()
     val imgIds = mutableSetOf<String>()
     val tblIds = mutableSetOf<String>()
-    var minX = Float.POSITIVE_INFINITY
-    var minY = Float.POSITIVE_INFINITY
-    var maxX = Float.NEGATIVE_INFINITY
-    var maxY = Float.NEGATIVE_INFINITY
-
-    fun expandBounds(r: Rect) {
-      if (r.left < minX) minX = r.left
-      if (r.top < minY) minY = r.top
-      if (r.right > maxX) maxX = r.right
-      if (r.bottom > maxY) maxY = r.bottom
-    }
 
     state.strokes.forEachIndexed { idx, stroke ->
       val lid = strokeLayers[stroke] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
       if (lid !in unlockedVisibleLayers) return@forEachIndexed
       val b = strokeBounds(stroke) ?: return@forEachIndexed
-      if (pointInPolygon(b.center, polygon)) {
+      if (pointInPolygon(b.center, polygon) || strokeIntersectsPolygon(stroke, polygon)) {
         strokeIdxs.add(idx)
-        expandBounds(b)
       }
     }
     state.shapes.forEach { shape ->
       if (shape.layerId !in unlockedVisibleLayers) return@forEach
       val r = Rect(shape.x, shape.y, shape.x + shape.width, shape.y + shape.height)
-      if (pointInPolygon(r.center, polygon)) {
-        shapeIds.add(shape.id)
-        expandBounds(r)
-      }
+      if (pointInPolygon(r.center, polygon)) shapeIds.add(shape.id)
     }
     state.textBoxes.forEach { tb ->
       if (tb.layerId !in unlockedVisibleLayers) return@forEach
       val r = Rect(tb.x, tb.y, tb.x + tb.width, tb.y + tb.height)
-      if (pointInPolygon(r.center, polygon)) {
-        textIds.add(tb.id)
-        expandBounds(r)
-      }
+      if (pointInPolygon(r.center, polygon)) textIds.add(tb.id)
     }
     state.canvasImages.forEach { img ->
       if (img.layerId !in unlockedVisibleLayers) return@forEach
       val r = Rect(img.x, img.y, img.x + img.width, img.y + img.height)
-      if (pointInPolygon(r.center, polygon)) {
-        imgIds.add(img.id)
-        expandBounds(r)
-      }
+      if (pointInPolygon(r.center, polygon)) imgIds.add(img.id)
     }
     state.tables.forEach { tbl ->
       if (tbl.layerId !in unlockedVisibleLayers) return@forEach
       val r = Rect(tbl.x, tbl.y, tbl.x + tbl.width, tbl.y + tbl.height)
-      if (pointInPolygon(r.center, polygon)) {
-        tblIds.add(tbl.id)
-        expandBounds(r)
-      }
+      if (pointInPolygon(r.center, polygon)) tblIds.add(tbl.id)
     }
 
-    val selectedBounds = if (minX.isFinite() && minY.isFinite()) Rect(minX, minY, maxX, maxY) else null
-    // Even if 0 canvas items matched (e.g. circling a printed PDF question/graph/equation),
-    // keep the lasso polygon bounds so the user can tap "Circle AI".
+    val selectedBounds = computeSelectionBounds(state, strokeIdxs, shapeIds, textIds, imgIds, tblIds)
     val fallbackPolygonBounds =
       if (selectedBounds == null && polygon.size >= 3) {
         val pMinX = polygon.minOf { it.x }
         val pMinY = polygon.minOf { it.y }
         val pMaxX = polygon.maxOf { it.x }
         val pMaxY = polygon.maxOf { it.y }
-        if ((pMaxX - pMinX) >= 48f && (pMaxY - pMinY) >= 48f) {
-          Rect(pMinX, pMinY, pMaxX, pMaxY)
-        } else {
-          null
-        }
-      } else {
-        null
-      }
+        if ((pMaxX - pMinX) >= 48f && (pMaxY - pMinY) >= 48f) Rect(pMinX, pMinY, pMaxX, pMaxY) else null
+      } else null
     val bounds = selectedBounds ?: fallbackPolygonBounds
     _uiState.update {
       it.copy(lassoSelection = LassoSelectionState(strokeIdxs, shapeIds, textIds, imgIds, tblIds, bounds))
+    }
+  }
+
+  fun performRectSelection(rect: Rect) {
+    val state = _uiState.value
+    val unlockedVisibleLayers = state.layers.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
+    val strokeIdxs = mutableSetOf<Int>()
+    val shapeIds = mutableSetOf<String>()
+    val textIds = mutableSetOf<String>()
+    val imgIds = mutableSetOf<String>()
+    val tblIds = mutableSetOf<String>()
+
+    state.strokes.forEachIndexed { idx, stroke ->
+      val lid = strokeLayers[stroke] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+      if (lid !in unlockedVisibleLayers) return@forEachIndexed
+      val b = strokeBounds(stroke) ?: return@forEachIndexed
+      if (b.overlaps(rect) || rect.contains(b.center)) {
+        strokeIdxs.add(idx)
+      }
+    }
+    state.shapes.forEach { shape ->
+      if (shape.layerId !in unlockedVisibleLayers) return@forEach
+      val r = Rect(shape.x, shape.y, shape.x + shape.width, shape.y + shape.height)
+      if (r.overlaps(rect)) shapeIds.add(shape.id)
+    }
+    state.textBoxes.forEach { tb ->
+      if (tb.layerId !in unlockedVisibleLayers) return@forEach
+      val r = Rect(tb.x, tb.y, tb.x + tb.width, tb.y + tb.height)
+      if (r.overlaps(rect)) textIds.add(tb.id)
+    }
+    state.canvasImages.forEach { img ->
+      if (img.layerId !in unlockedVisibleLayers) return@forEach
+      val r = Rect(img.x, img.y, img.x + img.width, img.y + img.height)
+      if (r.overlaps(rect)) imgIds.add(img.id)
+    }
+    state.tables.forEach { tbl ->
+      if (tbl.layerId !in unlockedVisibleLayers) return@forEach
+      val r = Rect(tbl.x, tbl.y, tbl.x + tbl.width, tbl.y + tbl.height)
+      if (r.overlaps(rect)) tblIds.add(tbl.id)
+    }
+
+    val selectedBounds = computeSelectionBounds(state, strokeIdxs, shapeIds, textIds, imgIds, tblIds)
+    val fallbackRect =
+      if (selectedBounds == null && rect.width >= 48f && rect.height >= 48f) rect else null
+    _uiState.update {
+      it.copy(
+        lassoSelection = LassoSelectionState(
+          strokeIndices = strokeIdxs,
+          shapeIds = shapeIds,
+          textBoxIds = textIds,
+          imageIds = imgIds,
+          tableIds = tblIds,
+          bounds = selectedBounds ?: fallbackRect,
+        )
+      )
+    }
+  }
+
+  fun performTapSelection(point: Offset, additive: Boolean) {
+    val state = _uiState.value
+    val unlockedVisibleLayers = state.layers.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
+    val prev = if (additive) state.lassoSelection else LassoSelectionState()
+    val strokeIdxs = prev.strokeIndices.toMutableSet()
+    val shapeIds = prev.shapeIds.toMutableSet()
+    val textIds = prev.textBoxIds.toMutableSet()
+    val imgIds = prev.imageIds.toMutableSet()
+    val tblIds = prev.tableIds.toMutableSet()
+
+    // Hit-test priority: TextBox -> Image -> Table -> Shape -> Stroke
+    val hitText = state.textBoxes.lastOrNull { tb ->
+      tb.layerId in unlockedVisibleLayers &&
+        Rect(tb.x, tb.y, tb.x + tb.width, tb.y + tb.height).inflate(10f).contains(point)
+    }
+    if (hitText != null) {
+      if (additive && hitText.id in textIds) textIds.remove(hitText.id) else textIds.add(hitText.id)
+    } else {
+      val hitImg = state.canvasImages.lastOrNull { img ->
+        img.layerId in unlockedVisibleLayers &&
+          Rect(img.x, img.y, img.x + img.width, img.y + img.height).inflate(8f).contains(point)
+      }
+      if (hitImg != null) {
+        if (additive && hitImg.id in imgIds) imgIds.remove(hitImg.id) else imgIds.add(hitImg.id)
+      } else {
+        val hitTbl = state.tables.lastOrNull { tbl ->
+          tbl.layerId in unlockedVisibleLayers &&
+            Rect(tbl.x, tbl.y, tbl.x + tbl.width, tbl.y + tbl.height).inflate(8f).contains(point)
+        }
+        if (hitTbl != null) {
+          if (additive && hitTbl.id in tblIds) tblIds.remove(hitTbl.id) else tblIds.add(hitTbl.id)
+        } else {
+          val hitShape = state.shapes.lastOrNull { sh ->
+            sh.layerId in unlockedVisibleLayers &&
+              Rect(sh.x, sh.y, sh.x + sh.width, sh.y + sh.height).inflate(14f).contains(point)
+          }
+          if (hitShape != null) {
+            if (additive && hitShape.id in shapeIds) shapeIds.remove(hitShape.id) else shapeIds.add(hitShape.id)
+          } else {
+            var bestIdx = -1
+            var bestDist = 28f
+            state.strokes.forEachIndexed { idx, stroke ->
+              val lid = strokeLayers[stroke] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+              if (lid !in unlockedVisibleLayers) return@forEachIndexed
+              val b = strokeBounds(stroke) ?: return@forEachIndexed
+              if (!b.inflate(32f).contains(point)) return@forEachIndexed
+              val d = distanceToStroke(point, stroke)
+              if (d < bestDist) {
+                bestDist = d
+                bestIdx = idx
+              }
+            }
+            if (bestIdx >= 0) {
+              if (additive && bestIdx in strokeIdxs) strokeIdxs.remove(bestIdx) else strokeIdxs.add(bestIdx)
+            } else if (!additive) {
+              _uiState.update { it.copy(lassoSelection = LassoSelectionState()) }
+              return
+            }
+          }
+        }
+      }
+    }
+
+    val bounds = computeSelectionBounds(state, strokeIdxs, shapeIds, textIds, imgIds, tblIds)
+    _uiState.update {
+      it.copy(
+        lassoSelection = LassoSelectionState(
+          strokeIndices = strokeIdxs,
+          shapeIds = shapeIds,
+          textBoxIds = textIds,
+          imageIds = imgIds,
+          tableIds = tblIds,
+          bounds = bounds,
+        )
+      )
+    }
+  }
+
+  fun rotateLassoSelection(deltaDegrees: Float, commit: Boolean) {
+    val state = _uiState.value
+    val sel = state.lassoSelection
+    val b = sel.bounds ?: return
+    if (sel.isEmpty) return
+    if (commit) {
+      val recomputed = computeSelectionBounds(state, sel.strokeIndices, sel.shapeIds, sel.textBoxIds, sel.imageIds, sel.tableIds)
+      _uiState.update { it.copy(lassoSelection = sel.copy(bounds = recomputed ?: b)) }
+      pushSnapshot(
+        strokes = state.strokes,
+        strokeLayerIds = IdentityHashMap(strokeLayers),
+        textBoxes = state.textBoxes,
+        images = state.canvasImages,
+        shapes = state.shapes,
+        tables = state.tables,
+      )
+      persistCurrentStrokes()
+      persistCanvasMeta()
+      return
+    }
+    val deltaRad = (deltaDegrees * Math.PI / 180.0).toFloat()
+    val cx = b.center.x
+    val cy = b.center.y
+    val cosA = kotlin.math.cos(deltaRad)
+    val sinA = kotlin.math.sin(deltaRad)
+    fun rotateCenter(x: Float, y: Float, w: Float, h: Float): Pair<Float, Float> {
+      val rx = (x + w / 2f) - cx
+      val ry = (y + h / 2f) - cy
+      return (cx + rx * cosA - ry * sinA - w / 2f) to (cy + rx * sinA + ry * cosA - h / 2f)
+    }
+    val nextStrokes = state.strokes.mapIndexed { idx, s ->
+      if (idx !in sel.strokeIndices) s
+      else {
+        val transformed = rotateInkStroke(s, cx, cy, deltaRad) ?: s
+        strokeTools[transformed] = strokeTools[s] ?: InkStorageSerializer.inferTool(s)
+        strokeLayers[transformed] = strokeLayers[s] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
+        transformed
+      }
+    }
+    val nextShapes = state.shapes.map {
+      if (it.id !in sel.shapeIds) it
+      else {
+        val (nx, ny) = rotateCenter(it.x, it.y, it.width, it.height)
+        it.copy(x = nx, y = ny)
+      }
+    }
+    val nextBoxes = state.textBoxes.map {
+      if (it.id !in sel.textBoxIds) it
+      else {
+        val (nx, ny) = rotateCenter(it.x, it.y, it.width, it.height)
+        it.copy(x = nx, y = ny)
+      }
+    }
+    val nextImgs = state.canvasImages.map {
+      if (it.id !in sel.imageIds) it
+      else {
+        val (nx, ny) = rotateCenter(it.x, it.y, it.width, it.height)
+        it.copy(x = nx, y = ny)
+      }
+    }
+    val nextTables = state.tables.map {
+      if (it.id !in sel.tableIds) it
+      else {
+        val (nx, ny) = rotateCenter(it.x, it.y, it.width, it.height)
+        it.copy(x = nx, y = ny)
+      }
+    }
+    val nextBounds = computeSelectionBounds(
+      state.copy(strokes = nextStrokes, shapes = nextShapes, textBoxes = nextBoxes, canvasImages = nextImgs, tables = nextTables),
+      sel.strokeIndices,
+      sel.shapeIds,
+      sel.textBoxIds,
+      sel.imageIds,
+      sel.tableIds,
+    ) ?: b
+    _uiState.update {
+      it.copy(
+        strokes = nextStrokes,
+        strokeLayerIds = IdentityHashMap(strokeLayers),
+        shapes = nextShapes,
+        textBoxes = nextBoxes,
+        canvasImages = nextImgs,
+        tables = nextTables,
+        lassoSelection = sel.copy(bounds = nextBounds),
+      )
     }
   }
 
@@ -1808,6 +2046,9 @@ class DrawingViewModel(
     }
   }
 
+  val exportTextureStore: AppTextureBitmapStore get() = textureBitmapStore
+  val exportCanvasSizePx: Pair<Float, Float> get() = lastCanvasWidthPx to lastCanvasHeightPx
+
   suspend fun exportToPdfStream(
     outputStream: OutputStream,
     allPages: Boolean,
@@ -2069,8 +2310,8 @@ class DrawingViewModel(
     val targetLayerId = resolveTargetInkLayerId()
     val stabilization = strokeStabilization.value
     val processedStrokes =
-      if (stabilization > 0.01f && activeTool != InkTool.HIGHLIGHTER) {
-        finishedStrokes.map { smoothStrokeGeometry(it, stabilization) ?: it }
+      if (stabilization > 0.005f) {
+        finishedStrokes.map { StrokeStabilizer.stabilize(it, stabilization) }
       } else {
         finishedStrokes
       }
@@ -2085,46 +2326,6 @@ class DrawingViewModel(
     pushSnapshot(strokes = nextStrokes, strokeLayerIds = nextLayerMap)
     persistCurrentStrokes()
   }
-
-  /**
-   * Applies endpoint-anchored moving-average smoothing proportional to [level] (0f..1f)
-   * to reduce hand jitter while preserving natural pen feel and start/end precision.
-   */
-  private fun smoothStrokeGeometry(stroke: Stroke, level: Float): Stroke? = runCatching {
-    val count = stroke.inputs.size
-    if (count < 5) return stroke
-    val passes = (1 + (level * 3f).toInt()).coerceIn(1, 4)
-    val weight = (level * 0.65f).coerceIn(0.05f, 0.65f)
-    val scratch = StrokeInput()
-    val xs = FloatArray(count)
-    val ys = FloatArray(count)
-    val ts = LongArray(count)
-    val toolTypes = Array(count) { androidx.ink.brush.InputToolType.TOUCH }
-    for (i in 0 until count) {
-      stroke.inputs.populate(i, scratch)
-      xs[i] = scratch.x
-      ys[i] = scratch.y
-      ts[i] = scratch.elapsedTimeMillis
-      toolTypes[i] = scratch.toolType
-    }
-    repeat(passes) {
-      val nextX = xs.copyOf()
-      val nextY = ys.copyOf()
-      for (i in 1 until count - 1) {
-        val avgX = (xs[i - 1] + xs[i] + xs[i + 1]) / 3f
-        val avgY = (ys[i - 1] + ys[i] + ys[i + 1]) / 3f
-        nextX[i] = xs[i] * (1f - weight) + avgX * weight
-        nextY[i] = ys[i] * (1f - weight) + avgY * weight
-      }
-      System.arraycopy(nextX, 0, xs, 0, count)
-      System.arraycopy(nextY, 0, ys, 0, count)
-    }
-    val batch = MutableStrokeInputBatch()
-    for (i in 0 until count) {
-      batch.add(toolTypes[i], xs[i], ys[i], ts[i])
-    }
-    Stroke(brush = stroke.brush, inputs = batch)
-  }.getOrNull()
 
   fun undo() {
     if (historyIndex <= 0) return
@@ -2563,7 +2764,7 @@ class DrawingViewModel(
     }
     viewModelScope.launch {
       persistCurrentStrokesSync()
-      noteRepository.updateNoteBodyText(noteId, _uiState.value.bodyText)
+      persistSimpleRichBody(_uiState.value.bodyText, _uiState.value.bodySpans, _uiState.value.bodyTextAlign)
       noteRepository.syncWikiLinks(noteId, _uiState.value.bodyText)
     }
   }
@@ -2571,7 +2772,7 @@ class DrawingViewModel(
   fun saveAllBeforeExit() {
     viewModelScope.launch {
       persistCurrentStrokesSync()
-      noteRepository.updateNoteBodyText(noteId, _uiState.value.bodyText)
+      persistSimpleRichBody(_uiState.value.bodyText, _uiState.value.bodySpans, _uiState.value.bodyTextAlign)
       noteRepository.syncWikiLinks(noteId, _uiState.value.bodyText)
     }
   }
@@ -2591,23 +2792,84 @@ class DrawingViewModel(
     }
   }
 
-  fun updateBodyText(newText: String) {
+  fun updateBodyText(newText: String, pendingStyle: RichSpanStyle? = null) {
+    val prevText = _uiState.value.bodyText
+    val adjustedSpans = RichSpanEngine.adjustSpansForTextChange(
+      oldText = prevText,
+      newText = newText,
+      spans = _uiState.value.bodySpans,
+      pendingStyle = pendingStyle,
+    )
     if (textHistoryIndex < textHistory.lastIndex) {
       textHistory.subList(textHistoryIndex + 1, textHistory.size).clear()
     }
     textHistory.add(newText)
     if (textHistory.size > 40) textHistory.removeAt(0)
     textHistoryIndex = textHistory.lastIndex
+    val align = _uiState.value.bodyTextAlign
     _uiState.update {
       it.copy(
         bodyText = newText,
+        bodySpans = adjustedSpans,
         canUndoText = textHistoryIndex > 0,
         canRedoText = false,
       )
     }
     viewModelScope.launch {
-      noteRepository.updateNoteBodyText(noteId, newText)
+      persistSimpleRichBody(newText, adjustedSpans, align)
       noteRepository.syncWikiLinks(noteId, newText)
+    }
+  }
+
+  fun updateBodyRichFormatting(
+    newText: String = _uiState.value.bodyText,
+    newSpans: List<RichSpanStyle> = _uiState.value.bodySpans,
+    newAlign: RichTextAlign = _uiState.value.bodyTextAlign,
+  ) {
+    val safeSpans = RichSpanEngine.normalizeSpans(newSpans, newText.length)
+    val textChanged = newText != _uiState.value.bodyText
+    if (textChanged) {
+      if (textHistoryIndex < textHistory.lastIndex) {
+        textHistory.subList(textHistoryIndex + 1, textHistory.size).clear()
+      }
+      textHistory.add(newText)
+      if (textHistory.size > 40) textHistory.removeAt(0)
+      textHistoryIndex = textHistory.lastIndex
+    }
+    _uiState.update {
+      it.copy(
+        bodyText = newText,
+        bodySpans = safeSpans,
+        bodyTextAlign = newAlign,
+        canUndoText = textHistoryIndex > 0,
+        canRedoText = textHistoryIndex < textHistory.lastIndex,
+      )
+    }
+    viewModelScope.launch {
+      persistSimpleRichBody(newText, safeSpans, newAlign)
+      if (textChanged) noteRepository.syncWikiLinks(noteId, newText)
+    }
+  }
+
+  private suspend fun persistSimpleRichBody(
+    text: String,
+    spans: List<RichSpanStyle>,
+    align: RichTextAlign,
+  ) {
+    try {
+      val safeSpans = RichSpanEngine.normalizeSpans(spans, text.length)
+      val encoded = RichPageJsonHelper.encodeSimpleRichData(
+        SimpleNoteRichData(spans = safeSpans, textAlign = align),
+        text.length,
+      )
+      if (encoded.isNotBlank()) {
+        noteRepository.updateRichPageJson(noteId, encoded, text)
+      } else {
+        noteRepository.updateNoteBodyText(noteId, text)
+      }
+    } catch (ex: Exception) {
+      Log.e("DrawingViewModel", "Failed to save Simple Note rich formatting for note=$noteId", ex)
+      runCatching { noteRepository.updateNoteBodyText(noteId, text) }
     }
   }
 
@@ -2615,28 +2877,34 @@ class DrawingViewModel(
     if (textHistoryIndex <= 0) return
     textHistoryIndex--
     val prev = textHistory[textHistoryIndex]
+    val safeSpans = RichSpanEngine.normalizeSpans(_uiState.value.bodySpans, prev.length)
+    val align = _uiState.value.bodyTextAlign
     _uiState.update {
       it.copy(
         bodyText = prev,
+        bodySpans = safeSpans,
         canUndoText = textHistoryIndex > 0,
         canRedoText = textHistoryIndex < textHistory.lastIndex,
       )
     }
-    viewModelScope.launch { noteRepository.updateNoteBodyText(noteId, prev) }
+    viewModelScope.launch { persistSimpleRichBody(prev, safeSpans, align) }
   }
 
   fun redoText() {
     if (textHistoryIndex >= textHistory.lastIndex) return
     textHistoryIndex++
     val next = textHistory[textHistoryIndex]
+    val safeSpans = RichSpanEngine.normalizeSpans(_uiState.value.bodySpans, next.length)
+    val align = _uiState.value.bodyTextAlign
     _uiState.update {
       it.copy(
         bodyText = next,
+        bodySpans = safeSpans,
         canUndoText = textHistoryIndex > 0,
         canRedoText = textHistoryIndex < textHistory.lastIndex,
       )
     }
-    viewModelScope.launch { noteRepository.updateNoteBodyText(noteId, next) }
+    viewModelScope.launch { persistSimpleRichBody(next, safeSpans, align) }
   }
 
   fun addChecklistItem(text: String) {

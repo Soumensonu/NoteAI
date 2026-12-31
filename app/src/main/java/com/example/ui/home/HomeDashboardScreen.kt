@@ -146,6 +146,9 @@ fun HomeDashboardScreen(
 
   var showFilterMenu by remember { mutableStateOf(false) }
   var pendingDeleteTag by remember { mutableStateOf<String?>(null) }
+  val parentTitleById = remember(uiState.notes) {
+    uiState.notes.associate { it.id to it.title.ifBlank { "Untitled" } }
+  }
 
   Box(
     modifier =
@@ -508,8 +511,13 @@ fun HomeDashboardScreen(
               SectionHeading(title = "${stringResource(R.string.filter_notes)} (${matchingNotes.size})")
             }
             items(matchingNotes, key = { "snote_${it.id}" }) { note ->
+              val parentBreadcrumb =
+                if (!note.parentNoteId.isNullOrBlank()) {
+                  parentTitleById[note.parentNoteId] ?: "Parent page"
+                } else null
               CompactNoteRow(
                 note = note,
+                parentPageTitle = parentBreadcrumb,
                 onOpen = { onOpenNote(note.id) },
                 onOpenMetadata = { onOpenNoteMetadata(note) },
                 onTogglePin = { onToggleNotePin(note) },
@@ -1244,6 +1252,7 @@ fun CompactNoteRow(
   onLockHide: () -> Unit = {},
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
+  parentPageTitle: String? = null,
 ) {
   var showMenu by remember { mutableStateOf(false) }
   val accent = parseHexColor(note.coverColor)
@@ -1341,6 +1350,22 @@ fun CompactNoteRow(
             style = MaterialTheme.typography.labelSmall,
             color = if (note.isRichPage) Color(0xFFA78BFA) else MaterialTheme.colorScheme.onSurfaceVariant,
           )
+          if (parentPageTitle != null || !note.parentNoteId.isNullOrBlank()) {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = Color(0xFF8B5CF6).copy(alpha = 0.18f),
+              border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.4f)),
+            ) {
+              Text(
+                text = if (!parentPageTitle.isNullOrBlank()) "Sub-page • $parentPageTitle" else "Sub-page",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+              )
+            }
+          }
           if (note.tags.isNotEmpty()) {
             Row(
               verticalAlignment = Alignment.CenterVertically,

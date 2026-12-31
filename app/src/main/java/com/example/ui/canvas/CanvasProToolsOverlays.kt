@@ -5,10 +5,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -19,12 +25,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -33,6 +42,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,9 +64,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -69,9 +83,14 @@ import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.ink.strokes.StrokeInput
 import com.example.ui.components.parseHexColor
+import com.example.ui.theme.LocalNoteAiVisuals
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -407,8 +426,18 @@ internal fun recolorInkStroke(stroke: Stroke, hexColor: String): Stroke {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 2. Lasso Selection Tool (loop select, Move, Resize, Duplicate, Recolor, Delete)
+// 2. Unified Selection Tool (Freehand Lasso, Box, Polygon, Tap) + Actions
 // ─────────────────────────────────────────────────────────────────────────────
+
+enum class SelectionMode(
+  val displayName: String,
+  val shortLabel: String,
+) {
+  FREEHAND("Freehand Lasso", "Freehand"),
+  RECTANGLE("Rectangle Select", "Box"),
+  POLYGON("Polygon Select", "Polygon"),
+  TAP("Tap Select", "Tap"),
+}
 
 data class LassoSelectionState(
   val strokeIndices: Set<Int> = emptySet(),
@@ -445,12 +474,96 @@ fun pointInPolygon(point: Offset, polygon: List<Offset>): Boolean {
   return inside
 }
 
+internal fun strokeIntersectsPolygon(stroke: Stroke, polygon: List<Offset>): Boolean {
+  if (polygon.size < 3) return false
+  val count = stroke.inputs.size
+  if (count <= 0) return false
+  val scratch = StrokeInput()
+  val step = (count / 24).coerceAtLeast(1)
+  var i = 0
+  while (i < count) {
+    stroke.inputs.populate(i, scratch)
+    if (pointInPolygon(Offset(scratch.x, scratch.y), polygon)) return true
+    i += step
+  }
+  stroke.inputs.populate(count - 1, scratch)
+  return pointInPolygon(Offset(scratch.x, scratch.y), polygon)
+}
+
+internal fun distanceToStroke(point: Offset, stroke: Stroke): Float {
+  val count = stroke.inputs.size
+  if (count <= 0) return Float.POSITIVE_INFINITY
+  val scratch = StrokeInput()
+  stroke.inputs.populate(0, scratch)
+  var prevX = scratch.x
+  var prevY = scratch.y
+  if (count == 1) return hypot(point.x - prevX, point.y - prevY)
+  var best = Float.POSITIVE_INFINITY
+  for (i in 1 until count) {
+    stroke.inputs.populate(i, scratch)
+    val d = distancePointToSegment(point.x, point.y, prevX, prevY, scratch.x, scratch.y)
+    if (d < best) best = d
+    prevX = scratch.x
+    prevY = scratch.y
+  }
+  return best
+}
+
+private fun distancePointToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+  val dx = bx - ax
+  val dy = by - ay
+  val lenSq = dx * dx + dy * dy
+  if (lenSq < 1e-4f) return hypot(px - ax, py - ay)
+  val t = (((px - ax) * dx + (py - ay) * dy) / lenSq).coerceIn(0f, 1f)
+  val projX = ax + t * dx
+  val projY = ay + t * dy
+  return hypot(px - projX, py - projY)
+}
+
+internal fun rotateInkStroke(
+  stroke: Stroke,
+  pivotX: Float,
+  pivotY: Float,
+  deltaRadians: Float,
+): Stroke? = runCatching {
+  val count = stroke.inputs.size
+  if (count <= 0) return stroke
+  val cosA = cos(deltaRadians)
+  val sinA = sin(deltaRadians)
+  val scratch = StrokeInput()
+  val batch = MutableStrokeInputBatch()
+  for (i in 0 until count) {
+    stroke.inputs.populate(i, scratch)
+    val rx = scratch.x - pivotX
+    val ry = scratch.y - pivotY
+    val nx = pivotX + rx * cosA - ry * sinA
+    val ny = pivotY + rx * sinA + ry * cosA
+    batch.add(scratch.toolType, nx, ny, scratch.elapsedTimeMillis)
+  }
+  Stroke(brush = stroke.brush, inputs = batch)
+}.getOrNull()
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LassoSelectionOverlay(
   selection: LassoSelectionState,
+  selectionMode: SelectionMode = SelectionMode.FREEHAND,
+  isTapMultiSelect: Boolean = false,
   onLassoLoopComplete: (List<Offset>) -> Unit,
+  onRectSelectComplete: (Rect) -> Unit = { rect ->
+    onLassoLoopComplete(
+      listOf(
+        Offset(rect.left, rect.top),
+        Offset(rect.right, rect.top),
+        Offset(rect.right, rect.bottom),
+        Offset(rect.left, rect.bottom),
+      )
+    )
+  },
+  onTapSelect: (Offset, Boolean) -> Unit = { _, _ -> },
   onMoveSelection: (dx: Float, dy: Float, commit: Boolean) -> Unit,
   onResizeSelection: (scaleFactor: Float, commit: Boolean) -> Unit,
+  onRotateSelection: (deltaDegrees: Float, commit: Boolean) -> Unit = { _, _ -> },
   onDuplicateSelection: () -> Unit,
   onRecolorSelection: (String) -> Unit,
   onDeleteSelection: () -> Unit,
@@ -459,43 +572,190 @@ fun LassoSelectionOverlay(
   modifier: Modifier = Modifier,
 ) {
   var loopPoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
+  var rectStart by remember { mutableStateOf<Offset?>(null) }
+  var rectCurrent by remember { mutableStateOf<Offset?>(null) }
+  var polygonPoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
   var showColorRow by remember { mutableStateOf(false) }
   var dragAccum by remember { mutableStateOf(Offset.Zero) }
+  var lastRotateAngle by remember { mutableFloatStateOf(0f) }
+  var tooltipHint by remember { mutableStateOf<String?>(null) }
+  var tooltipNonce by remember { mutableLongStateOf(0L) }
+
   val density = LocalDensity.current
+  val haptics = LocalHapticFeedback.current
+  val isDark = LocalNoteAiVisuals.current.isDark
 
   val curOnLoop by rememberUpdatedState(onLassoLoopComplete)
+  val curOnRect by rememberUpdatedState(onRectSelectComplete)
+  val curOnTap by rememberUpdatedState(onTapSelect)
+  val curMultiSelect by rememberUpdatedState(isTapMultiSelect)
+
+  // High-contrast dashed border backing tuned for both Light paper and Dark glass themes
+  val contrastBackingColor = if (isDark) Color.White.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.30f)
+  val primaryCyan = Color(0xFF06B6D4)
+  val brightCyan = Color(0xFF22D3EE)
+  val violet = Color(0xFF8B5CF6)
+  val selectionGradient = remember(isDark) {
+    if (isDark) Brush.horizontalGradient(listOf(brightCyan, violet))
+    else Brush.horizontalGradient(listOf(Color(0xFF0284C7), Color(0xFF7C3AED)))
+  }
+
+  // Clear in-progress draft when switching selection modes
+  LaunchedEffect(selectionMode) {
+    loopPoints = emptyList()
+    rectStart = null
+    rectCurrent = null
+    polygonPoints = emptyList()
+    showColorRow = false
+  }
+
+  LaunchedEffect(tooltipNonce) {
+    if (tooltipHint != null) {
+      kotlinx.coroutines.delay(1500L)
+      tooltipHint = null
+    }
+  }
+
+  val closeVertexRadiusPx = with(density) { 30.dp.toPx() }
 
   Box(modifier = modifier.fillMaxSize()) {
-    // Freehand lasso loop drawer (active when nothing is selected OR dragging outside selection box)
+    // Primary selection gesture capture surface matching the active mode
     Box(
       modifier =
         Modifier
           .fillMaxSize()
           .testTag("lasso_overlay")
-          .pointerInput(selection.isEmpty) {
-            detectDragGestures(
-              onDragStart = { pos ->
-                showColorRow = false
-                if (!selection.isEmpty && selection.bounds?.contains(pos) == false) {
-                  onClearSelection()
+          .pointerInput(selectionMode, selection.isEmpty, isTapMultiSelect) {
+            when (selectionMode) {
+              SelectionMode.FREEHAND -> {
+                detectDragGestures(
+                  onDragStart = { pos ->
+                    showColorRow = false
+                    if (!selection.isEmpty && selection.bounds?.contains(pos) == false) {
+                      onClearSelection()
+                    }
+                    loopPoints = listOf(pos)
+                  },
+                  onDrag = { change, _ ->
+                    loopPoints = loopPoints + change.position
+                    change.consume()
+                  },
+                  onDragEnd = {
+                    val pts = loopPoints
+                    loopPoints = emptyList()
+                    if (pts.size >= 4) curOnLoop(pts)
+                  },
+                  onDragCancel = { loopPoints = emptyList() },
+                )
+              }
+
+              SelectionMode.RECTANGLE -> {
+                detectDragGestures(
+                  onDragStart = { pos ->
+                    showColorRow = false
+                    if (!selection.isEmpty && selection.bounds?.contains(pos) == false) {
+                      onClearSelection()
+                    }
+                    rectStart = pos
+                    rectCurrent = pos
+                  },
+                  onDrag = { change, _ ->
+                    rectCurrent = change.position
+                    change.consume()
+                  },
+                  onDragEnd = {
+                    val s = rectStart
+                    val e = rectCurrent
+                    rectStart = null
+                    rectCurrent = null
+                    if (s != null && e != null) {
+                      val left = min(s.x, e.x)
+                      val top = min(s.y, e.y)
+                      val right = max(s.x, e.x)
+                      val bottom = max(s.y, e.y)
+                      if (right - left >= 12f || bottom - top >= 12f) {
+                        curOnRect(Rect(left, top, right, bottom))
+                      }
+                    }
+                  },
+                  onDragCancel = {
+                    rectStart = null
+                    rectCurrent = null
+                  },
+                )
+              }
+
+              SelectionMode.POLYGON -> {
+                detectTapGestures { pos ->
+                  showColorRow = false
+                  if (polygonPoints.isEmpty() && !selection.isEmpty && selection.bounds?.contains(pos) == false) {
+                    onClearSelection()
+                  }
+                  if (polygonPoints.size >= 3) {
+                    val first = polygonPoints.first()
+                    if (hypot(pos.x - first.x, pos.y - first.y) <= closeVertexRadiusPx) {
+                      val closed = polygonPoints
+                      polygonPoints = emptyList()
+                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      curOnLoop(closed)
+                      return@detectTapGestures
+                    }
+                  }
+                  haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  polygonPoints = polygonPoints + pos
                 }
-                loopPoints = listOf(pos)
-              },
-              onDrag = { change, _ ->
-                loopPoints = loopPoints + change.position
-                change.consume()
-              },
-              onDragEnd = {
-                val pts = loopPoints
-                loopPoints = emptyList()
-                if (pts.size >= 4) curOnLoop(pts)
-              },
-              onDragCancel = { loopPoints = emptyList() },
-            )
+              }
+
+              SelectionMode.TAP -> {
+                // Single-tap selects individual item immediately; dragging draws a quick selection box fallback
+                awaitEachGesture {
+                  val down = awaitFirstDown(requireUnconsumed = false)
+                  showColorRow = false
+                  val startPos = down.position
+                  var lastPos = startPos
+                  var isDragging = false
+                  while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) {
+                      change.consume()
+                      break
+                    }
+                    val moveDist = hypot(change.position.x - startPos.x, change.position.y - startPos.y)
+                    if (!isDragging && moveDist > 18f) {
+                      isDragging = true
+                      if (!selection.isEmpty && !curMultiSelect && selection.bounds?.contains(startPos) == false) {
+                        onClearSelection()
+                      }
+                      rectStart = startPos
+                    }
+                    if (isDragging) {
+                      lastPos = change.position
+                      rectCurrent = lastPos
+                      change.consume()
+                    }
+                  }
+                  if (isDragging) {
+                    val left = min(startPos.x, lastPos.x)
+                    val top = min(startPos.y, lastPos.y)
+                    val right = max(startPos.x, lastPos.x)
+                    val bottom = max(startPos.y, lastPos.y)
+                    rectStart = null
+                    rectCurrent = null
+                    if (right - left >= 16f || bottom - top >= 16f) {
+                      curOnRect(Rect(left, top, right, bottom))
+                    }
+                  } else {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    curOnTap(startPos, curMultiSelect)
+                  }
+                }
+              }
+            }
           },
     )
 
-    // Glowing dashed freehand loop path
+    // 1. Freehand Lasso preview path
     if (loopPoints.size >= 2) {
       Canvas(modifier = Modifier.fillMaxSize()) {
         val path = Path().apply {
@@ -503,16 +763,201 @@ fun LassoSelectionOverlay(
           loopPoints.drop(1).forEach { lineTo(it.x, it.y) }
           close()
         }
-        drawPath(path, color = Color(0xFF22D3EE).copy(alpha = 0.14f))
+        drawPath(path, color = brightCyan.copy(alpha = if (isDark) 0.14f else 0.11f))
         drawPath(
           path,
-          brush = Brush.horizontalGradient(listOf(Color(0xFF22D3EE), Color(0xFF8B5CF6))),
-          style = DrawStroke(width = 2.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f))),
+          color = contrastBackingColor,
+          style = DrawStroke(width = 4.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f))),
+        )
+        drawPath(
+          path,
+          brush = selectionGradient,
+          style = DrawStroke(width = 2.4.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f))),
         )
       }
     }
 
-    // Active selection dashed bounding box & floating action pill (also supports PDF-only Circle AI bounds)
+    // 2. Rectangle / Box Select sharp-edged preview with corner handles
+    val rStart = rectStart
+    val rEnd = rectCurrent
+    if (rStart != null && rEnd != null) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val left = min(rStart.x, rEnd.x)
+        val top = min(rStart.y, rEnd.y)
+        val width = abs(rEnd.x - rStart.x)
+        val height = abs(rEnd.y - rStart.y)
+        val topLeft = Offset(left, top)
+        val rectSize = Size(width, height)
+        drawRect(color = primaryCyan.copy(alpha = if (isDark) 0.14f else 0.10f), topLeft = topLeft, size = rectSize)
+        drawRect(
+          color = contrastBackingColor,
+          topLeft = topLeft,
+          size = rectSize,
+          style = DrawStroke(width = 4.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f))),
+        )
+        drawRect(
+          brush = selectionGradient,
+          topLeft = topLeft,
+          size = rectSize,
+          style = DrawStroke(width = 2.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f))),
+        )
+        // Sharp corner handles
+        val handleR = 4.5.dp.toPx()
+        listOf(
+          Offset(left, top),
+          Offset(left + width, top),
+          Offset(left, top + height),
+          Offset(left + width, top + height),
+        ).forEach { corner ->
+          drawCircle(color = Color.White, radius = handleR + 1.5.dp.toPx(), center = corner)
+          drawCircle(color = primaryCyan, radius = handleR, center = corner)
+        }
+      }
+    }
+
+    // 3. Polygon Select (Sharp Corner) vertices + straight preview lines
+    if (polygonPoints.isNotEmpty()) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        if (polygonPoints.size >= 2) {
+          val path = Path().apply {
+            moveTo(polygonPoints.first().x, polygonPoints.first().y)
+            polygonPoints.drop(1).forEach { lineTo(it.x, it.y) }
+            if (polygonPoints.size >= 3) close()
+          }
+          if (polygonPoints.size >= 3) {
+            drawPath(path, color = primaryCyan.copy(alpha = if (isDark) 0.13f else 0.09f))
+          }
+          // Solid straight edges between placed vertices
+          for (i in 0 until polygonPoints.size - 1) {
+            drawLine(
+              color = contrastBackingColor,
+              start = polygonPoints[i],
+              end = polygonPoints[i + 1],
+              strokeWidth = 4.dp.toPx(),
+              cap = StrokeCap.Round,
+            )
+            drawLine(
+              brush = selectionGradient,
+              start = polygonPoints[i],
+              end = polygonPoints[i + 1],
+              strokeWidth = 2.4.dp.toPx(),
+              cap = StrokeCap.Round,
+            )
+          }
+          // Dashed closing line from last vertex back to first
+          if (polygonPoints.size >= 3) {
+            drawLine(
+              color = brightCyan.copy(alpha = 0.85f),
+              start = polygonPoints.last(),
+              end = polygonPoints.first(),
+              strokeWidth = 2.dp.toPx(),
+              pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f)),
+            )
+          }
+        }
+        // Crisp corner vertex nodes
+        polygonPoints.forEachIndexed { idx, pt ->
+          val isFirst = idx == 0
+          val outerR = if (isFirst && polygonPoints.size >= 3) 9.dp.toPx() else 5.5.dp.toPx()
+          if (isFirst && polygonPoints.size >= 3) {
+            drawCircle(color = brightCyan.copy(alpha = 0.28f), radius = 16.dp.toPx(), center = pt)
+          }
+          drawCircle(color = Color.White, radius = outerR, center = pt)
+          drawCircle(
+            color = if (isFirst) Color(0xFF0EA5E9) else violet,
+            radius = (outerR - 2.dp.toPx()).coerceAtLeast(2.dp.toPx()),
+            center = pt,
+          )
+        }
+      }
+
+      // Compact Polygon Controls Pill (Undo Point, Close, Clear)
+      Surface(
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .padding(top = 74.dp)
+          .testTag("polygon_controls_pill"),
+        shape = RoundedCornerShape(50),
+        color = if (isDark) Color(0xFF0B1325).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, selectionGradient),
+        shadowElevation = 10.dp,
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          Text(
+            text = "${polygonPoints.size} pts",
+            color = if (isDark) Color(0xFF67E8F9) else Color(0xFF0284C7),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 6.dp, end = 4.dp),
+          )
+          IconButton(
+            onClick = {
+              polygonPoints = polygonPoints.dropLast(1)
+            },
+            modifier = Modifier.testTag("polygon_undo_point_btn"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Rounded.Undo,
+              contentDescription = "Undo Point",
+              tint = if (isDark) Color.White else Color(0xFF0F172A),
+              modifier = Modifier.size(18.dp),
+            )
+          }
+          if (polygonPoints.size >= 3) {
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = Color.Transparent,
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(50))
+                .background(Brush.horizontalGradient(listOf(Color(0xFF0EA5E9), violet)))
+                .clickable {
+                  val closed = polygonPoints
+                  polygonPoints = emptyList()
+                  curOnLoop(closed)
+                }
+                .testTag("polygon_close_btn"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Check,
+                  contentDescription = null,
+                  tint = Color.White,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = "Close",
+                  color = Color.White,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+            }
+          }
+          IconButton(
+            onClick = { polygonPoints = emptyList() },
+            modifier = Modifier.testTag("polygon_clear_btn"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Close,
+              contentDescription = "Clear polygon",
+              tint = if (isDark) Color.White.copy(alpha = 0.78f) else Color(0xFF475569),
+              modifier = Modifier.size(17.dp),
+            )
+          }
+        }
+      }
+    }
+
+    // Active selection dashed bounding box & floating action bar (shared by ALL 4 modes)
     val b = selection.bounds
     if (selection.hasSelectionOrBounds && b != null) {
       val pad = 14f
@@ -520,22 +965,52 @@ fun LassoSelectionOverlay(
       val boxTop = b.top - pad + dragAccum.y
       val boxW = (b.width + pad * 2f).coerceAtLeast(80f)
       val boxH = (b.height + pad * 2f).coerceAtLeast(64f)
+      val centerX = boxLeft + boxW / 2f
+      val centerY = boxTop + boxH / 2f
 
       Canvas(modifier = Modifier.fillMaxSize()) {
+        val topLeft = Offset(boxLeft, boxTop)
+        val rectSize = Size(boxW, boxH)
         drawRect(
-          color = Color(0xFF22D3EE).copy(alpha = 0.08f),
-          topLeft = Offset(boxLeft, boxTop),
-          size = Size(boxW, boxH),
+          color = primaryCyan.copy(alpha = if (isDark) 0.10f else 0.08f),
+          topLeft = topLeft,
+          size = rectSize,
+        )
+        // Contrast halo stroke for high visibility in both Light & Dark themes
+        drawRect(
+          color = contrastBackingColor,
+          topLeft = topLeft,
+          size = rectSize,
+          style = DrawStroke(width = 3.8.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 9f))),
         )
         drawRect(
-          brush = Brush.horizontalGradient(listOf(Color(0xFF22D3EE), Color(0xFF8B5CF6))),
-          topLeft = Offset(boxLeft, boxTop),
-          size = Size(boxW, boxH),
+          brush = selectionGradient,
+          topLeft = topLeft,
+          size = rectSize,
           style = DrawStroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 9f))),
         )
+        // Subtle sharp corner brackets
+        val handleR = 4.dp.toPx()
+        listOf(
+          Offset(boxLeft, boxTop),
+          Offset(boxLeft + boxW, boxTop),
+          Offset(boxLeft, boxTop + boxH),
+        ).forEach { corner ->
+          drawCircle(color = Color.White, radius = handleR + 1.2.dp.toPx(), center = corner)
+          drawCircle(color = primaryCyan, radius = handleR, center = corner)
+        }
+        // Thin stem connecting top-center to rotate knob
+        if (!selection.isEmpty) {
+          drawLine(
+            color = brightCyan,
+            start = Offset(centerX, boxTop),
+            end = Offset(centerX, boxTop - 24.dp.toPx()),
+            strokeWidth = 1.6.dp.toPx(),
+          )
+        }
       }
 
-      // Draggable selection interior
+      // Draggable selection interior (Move)
       Box(
         modifier =
           Modifier
@@ -556,7 +1031,7 @@ fun LassoSelectionOverlay(
               )
             },
       ) {
-        // Resize corner handle
+        // Bottom-right Resize handle
         Box(
           modifier =
             Modifier
@@ -565,8 +1040,9 @@ fun LassoSelectionOverlay(
               .minimumInteractiveComponentSize()
               .size(26.dp)
               .clip(CircleShape)
-              .background(Color(0xFF8B5CF6))
+              .background(violet)
               .border(2.dp, Color.White, CircleShape)
+              .semantics { contentDescription = "Resize selection" }
               .pointerInput(selection) {
                 detectDragGestures(
                   onDrag = { change, drag ->
@@ -582,102 +1058,260 @@ fun LassoSelectionOverlay(
         )
       }
 
-      // Floating Action Menu above bounding box
-      val menuY = (boxTop - with(density) { 64.dp.toPx() }).roundToInt().coerceAtLeast(110)
-      val menuX = boxLeft.roundToInt().coerceAtLeast(12)
-      Surface(
-        modifier = Modifier.offset { IntOffset(menuX, menuY) },
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF0F172A).copy(alpha = 0.95f),
-        border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(Color(0xFF22D3EE).copy(alpha = 0.6f), Color(0xFF8B5CF6).copy(alpha = 0.6f)))),
-        shadowElevation = 10.dp,
-      ) {
-        if (showColorRow) {
-          Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+      // Top-center Rotate handle
+      if (!selection.isEmpty) {
+        val rotOffsetPx = with(density) { 42.dp.toPx() }
+        val knobSizePx = with(density) { 48.dp.toPx() }
+        Box(
+          modifier =
+            Modifier
+              .offset {
+                IntOffset(
+                  (centerX - knobSizePx / 2f).roundToInt(),
+                  (boxTop - rotOffsetPx).roundToInt(),
+                )
+              }
+              .size(48.dp)
+              .semantics { contentDescription = "Rotate selection" }
+              .pointerInput(selection.totalCount, centerX, centerY) {
+                detectDragGestures(
+                  onDragStart = { startOffset ->
+                    val absX = (centerX - knobSizePx / 2f) + startOffset.x
+                    val absY = (boxTop - rotOffsetPx) + startOffset.y
+                    lastRotateAngle = atan2(absY - centerY, absX - centerX)
+                  },
+                  onDrag = { change, _ ->
+                    change.consume()
+                    val absX = (centerX - knobSizePx / 2f) + change.position.x
+                    val absY = (boxTop - rotOffsetPx) + change.position.y
+                    val currentAngle = atan2(absY - centerY, absX - centerX)
+                    val deltaRad = currentAngle - lastRotateAngle
+                    lastRotateAngle = currentAngle
+                    val deltaDeg = (deltaRad * (180.0 / PI)).toFloat()
+                    if (deltaDeg.isFinite() && abs(deltaDeg) < 45f) {
+                      onRotateSelection(deltaDeg, false)
+                    }
+                  },
+                  onDragEnd = { onRotateSelection(0f, true) },
+                )
+              }
+              .testTag("lasso_rotate_handle"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Surface(
+            modifier = Modifier.size(26.dp),
+            shape = CircleShape,
+            color = Color(0xFF0EA5E9),
+            border = BorderStroke(1.8.dp, Color.White),
+            shadowElevation = 6.dp,
           ) {
-            ProShapeColorPresets.forEach { hex ->
-              Box(
-                modifier =
-                  Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(parseHexColor(hex))
-                    .border(1.5.dp, Color.White, CircleShape)
-                    .clickable {
-                      showColorRow = false
-                      onRecolorSelection(hex)
-                    },
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Rounded.RotateRight,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(15.dp),
               )
             }
-            IconButton(onClick = { showColorRow = false }) {
-              Icon(Icons.Outlined.Close, contentDescription = "Close colors", tint = Color.White, modifier = Modifier.size(16.dp))
-            }
           }
-        } else {
-          Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        }
+      }
+
+      // Floating Action Menu above bounding box (positioned above rotate knob when present)
+      val menuLift = if (!selection.isEmpty) 96.dp else 64.dp
+      val menuY = (boxTop - with(density) { menuLift.toPx() }).roundToInt().coerceAtLeast(110)
+      val menuX = boxLeft.roundToInt().coerceAtLeast(12)
+      Column(
+        modifier = Modifier.offset { IntOffset(menuX, menuY) },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        if (tooltipHint != null) {
+          Surface(
+            shape = RoundedCornerShape(50),
+            color = Color(0xFF0B1325).copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, brightCyan.copy(alpha = 0.55f)),
+            shadowElevation = 6.dp,
           ) {
             Text(
-              text = "${selection.totalCount}",
-              color = Color(0xFF67E8F9),
+              text = tooltipHint ?: "",
+              color = Color.White,
               fontSize = 11.sp,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.padding(start = 6.dp, end = 4.dp),
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
-            // Glowing Circle AI pill (always shown on circled Ink or PDF region)
-            Surface(
-              shape = RoundedCornerShape(50),
-              color = Color.Transparent,
-              border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-              modifier = Modifier
-                .padding(horizontal = 4.dp)
-                .clip(RoundedCornerShape(50))
-                .background(Brush.horizontalGradient(listOf(Color(0xFF0EA5E9), Color(0xFF8B5CF6))))
-                .clickable(onClick = onAskCircleAi)
-                .testTag("lasso_circle_ai_btn"),
+          }
+        }
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = Color(0xFF0F172A).copy(alpha = 0.95f),
+          border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(brightCyan.copy(alpha = 0.65f), violet.copy(alpha = 0.65f)))),
+          shadowElevation = 10.dp,
+        ) {
+          if (showColorRow) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ProShapeColorPresets.forEach { hex ->
+                Box(
+                  modifier =
+                    Modifier
+                      .minimumInteractiveComponentSize()
+                      .size(24.dp)
+                      .clip(CircleShape)
+                      .background(parseHexColor(hex))
+                      .border(1.5.dp, Color.White, CircleShape)
+                      .clickable {
+                        showColorRow = false
+                        onRecolorSelection(hex)
+                      },
+                )
+              }
+              IconButton(onClick = { showColorRow = false }) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close colors", tint = Color.White, modifier = Modifier.size(16.dp))
+              }
+            }
+          } else {
+            Row(
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "${selection.totalCount}",
+                color = Color(0xFF67E8F9),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 6.dp, end = 4.dp),
+              )
+              // Glowing Circle AI pill (always shown on selected Ink, Shape, or PDF region)
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .padding(horizontal = 4.dp)
+                  .clip(RoundedCornerShape(50))
+                  .background(Brush.horizontalGradient(listOf(Color(0xFF0EA5E9), violet)))
+                  .combinedClickable(
+                    onClick = onAskCircleAi,
+                    onLongClick = {
+                      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      tooltipHint = "Circle AI • Ask NoteAI Assistant"
+                      tooltipNonce++
+                    },
+                    onLongClickLabel = "Circle AI • Ask NoteAI Assistant",
+                  )
+                  .semantics { contentDescription = "Circle AI — Ask NoteAI Assistant" }
+                  .testTag("lasso_circle_ai_btn"),
               ) {
-                Icon(
-                  imageVector = Icons.Outlined.AutoAwesome,
-                  contentDescription = null,
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                  )
+                  Text(
+                    text = "Circle AI",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+              }
+              if (!selection.isEmpty) {
+                SelectionActionIcon(
+                  icon = Icons.Outlined.ContentCopy,
+                  label = "Duplicate",
                   tint = Color.White,
-                  modifier = Modifier.size(14.dp),
+                  onClick = onDuplicateSelection,
+                  onLongPressHint = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    tooltipHint = "Duplicate"
+                    tooltipNonce++
+                  },
+                  testTag = "lasso_duplicate_btn",
                 )
-                Text(
-                  text = "Circle AI",
-                  color = Color.White,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
+                SelectionActionIcon(
+                  icon = Icons.Outlined.Palette,
+                  label = "Recolor",
+                  tint = Color(0xFF67E8F9),
+                  onClick = { showColorRow = true },
+                  onLongPressHint = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    tooltipHint = "Recolor"
+                    tooltipNonce++
+                  },
+                  testTag = "lasso_color_btn",
+                )
+                SelectionActionIcon(
+                  icon = Icons.Outlined.DeleteOutline,
+                  label = "Delete",
+                  tint = Color(0xFFF87171),
+                  onClick = onDeleteSelection,
+                  onLongPressHint = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    tooltipHint = "Delete"
+                    tooltipNonce++
+                  },
+                  testTag = "lasso_delete_btn",
                 )
               }
-            }
-            if (!selection.isEmpty) {
-              IconButton(onClick = onDuplicateSelection, modifier = Modifier.testTag("lasso_duplicate_btn")) {
-                Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", tint = Color.White, modifier = Modifier.size(18.dp))
-              }
-              IconButton(onClick = { showColorRow = true }, modifier = Modifier.testTag("lasso_color_btn")) {
-                Icon(Icons.Outlined.Palette, contentDescription = "Change color", tint = Color(0xFF67E8F9), modifier = Modifier.size(18.dp))
-              }
-              IconButton(onClick = onDeleteSelection, modifier = Modifier.testTag("lasso_delete_btn")) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
-              }
-            }
-            IconButton(onClick = onClearSelection, modifier = Modifier.testTag("lasso_close_btn")) {
-              Icon(Icons.Outlined.Close, contentDescription = "Deselect", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+              SelectionActionIcon(
+                icon = Icons.Outlined.Close,
+                label = "Deselect",
+                tint = Color.White.copy(alpha = 0.8f),
+                onClick = onClearSelection,
+                onLongPressHint = {
+                  haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                  tooltipHint = "Deselect"
+                  tooltipNonce++
+                },
+                testTag = "lasso_close_btn",
+              )
             }
           }
         }
       }
     }
+  }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SelectionActionIcon(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  label: String,
+  tint: Color,
+  onClick: () -> Unit,
+  onLongPressHint: () -> Unit,
+  testTag: String,
+) {
+  Box(
+    modifier = Modifier
+      .size(48.dp)
+      .clip(CircleShape)
+      .combinedClickable(
+        onClick = onClick,
+        onLongClick = onLongPressHint,
+        onLongClickLabel = label,
+      )
+      .semantics { contentDescription = label }
+      .testTag(testTag),
+    contentAlignment = Alignment.Center,
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = tint,
+      modifier = Modifier.size(18.dp),
+    )
   }
 }
 

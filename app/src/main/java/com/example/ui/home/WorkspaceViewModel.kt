@@ -98,23 +98,26 @@ data class WorkspaceUiState(
     get() {
       val q = searchQuery.trim().lowercase()
       val base =
-        if (searchFilter == SearchFilter.PINNED) notes.filter { it.isPinned }
+        if (searchFilter == SearchFilter.PINNED) notes.filter { it.isPinned && it.parentNoteId.isNullOrBlank() }
         else if (searchFilter == SearchFilter.CATEGORIES) emptyList()
         else notes
 
-      if (q.isEmpty()) return base
+      if (q.isEmpty()) return base.filter { it.parentNoteId.isNullOrBlank() }
       val categoryNameById = categories.associate { it.id to it.name.lowercase() }
+      val noteTitleById = notes.associate { it.id to it.title.lowercase() }
       return base.filter { note ->
         val matchesTitle = note.title.lowercase().contains(q)
         val matchesOcr = note.ocrText.lowercase().contains(q)
+        val matchesBody = note.bodyText.lowercase().contains(q)
         val matchesTag = note.tags.any { it.name.lowercase().contains(q) }
         val matchesCategory = note.categoryId?.let { categoryNameById[it]?.contains(q) == true } ?: false
+        val matchesParent = note.parentNoteId?.let { noteTitleById[it]?.contains(q) == true } ?: false
         when (searchFilter) {
           SearchFilter.TAGS -> matchesTag
-          SearchFilter.NOTES -> matchesTitle || matchesOcr
-          SearchFilter.PINNED -> note.isPinned && (matchesTitle || matchesOcr || matchesTag || matchesCategory)
+          SearchFilter.NOTES -> matchesTitle || matchesOcr || matchesBody
+          SearchFilter.PINNED -> note.isPinned && (matchesTitle || matchesOcr || matchesBody || matchesTag || matchesCategory)
           SearchFilter.CATEGORIES -> false
-          SearchFilter.ALL -> matchesTitle || matchesOcr || matchesTag || matchesCategory
+          SearchFilter.ALL -> matchesTitle || matchesOcr || matchesBody || matchesTag || matchesCategory || matchesParent
         }
       }
     }
@@ -312,9 +315,10 @@ class WorkspaceViewModel(
       val visibleNoteIds = visibleNotes.map { it.id }.toSet()
       val visibleLinks = links.filter { it.sourceNoteId in visibleNoteIds && it.targetNoteId in visibleNoteIds }
 
-      val tree = CategoryHierarchyHelper.buildTree(visibleCategories, visibleNotes)
+      val topLevelVisibleNotes = visibleNotes.filter { it.parentNoteId.isNullOrBlank() }
+      val tree = CategoryHierarchyHelper.buildTree(visibleCategories, topLevelVisibleNotes)
       val validCategoryIds = visibleCategories.map { it.id }.toSet()
-      val uncategorized = visibleNotes.filter { it.categoryId == null || it.categoryId !in validCategoryIds }
+      val uncategorized = topLevelVisibleNotes.filter { it.categoryId == null || it.categoryId !in validCategoryIds }
 
       val totalCountByCatId = mutableMapOf<Long, Int>()
       fun indexCounts(node: CategoryTreeNode) {
@@ -329,7 +333,7 @@ class WorkspaceViewModel(
           .map { cat ->
             PinnedEntry.CategoryEntry(cat, totalCountByCatId[cat.id] ?: 0)
           }
-      val pinnedNotes = visibleNotes.filter { it.isPinned }.map { PinnedEntry.NoteEntry(it) }
+      val pinnedNotes = topLevelVisibleNotes.filter { it.isPinned }.map { PinnedEntry.NoteEntry(it) }
       val combinedPinned =
         (pinnedCats + pinnedNotes).sortedWith(
           compareBy<PinnedEntry> { it.pinOrder }.thenBy { it.title.lowercase() }

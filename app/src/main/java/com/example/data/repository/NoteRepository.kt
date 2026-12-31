@@ -435,7 +435,9 @@ class OfflineFirstNoteRepository(
 
   override suspend fun moveNoteToTrash(noteId: String) {
     withContext(Dispatchers.IO) {
-      noteDao.moveNoteToTrash(noteId, System.currentTimeMillis())
+      val now = System.currentTimeMillis()
+      noteDao.detachChildNotes(noteId, now)
+      noteDao.moveNoteToTrash(noteId, now)
     }
   }
 
@@ -465,6 +467,7 @@ class OfflineFirstNoteRepository(
 
   override suspend fun deleteNote(noteId: String) {
     withContext(Dispatchers.IO) {
+      noteDao.detachChildNotes(noteId, System.currentTimeMillis())
       noteDao.deleteNoteById(noteId)
       remoteSync.deleteNote(noteId)
     }

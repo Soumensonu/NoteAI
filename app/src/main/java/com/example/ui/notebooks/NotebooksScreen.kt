@@ -121,8 +121,11 @@ fun NotebooksScreen(
       )
     }
 
-  val filteredNotes = remember(notes, selectedTemplate, selectedTagName) {
-    notes.filter { note ->
+  val topLevelNotes = remember(notes) {
+    notes.filter { it.parentNoteId.isNullOrBlank() }
+  }
+  val filteredNotes = remember(topLevelNotes, selectedTemplate, selectedTagName) {
+    topLevelNotes.filter { note ->
       val templateOk = selectedTemplate == null || note.template == selectedTemplate
       val tagOk =
         selectedTagName == null ||
@@ -148,7 +151,7 @@ fun NotebooksScreen(
           Text(
             text =
               if (showStickyTab) "${stickyNotes.size} sticky notes"
-              else "${filteredNotes.size} of ${notes.size} notebooks",
+              else "${filteredNotes.size} of ${topLevelNotes.size} notebooks",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

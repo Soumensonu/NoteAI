@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Draw
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -34,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,10 +78,9 @@ fun FloatingPenBox(
   val violet = Color(0xFF8B5CF6)
   val borderBrush = Brush.verticalGradient(listOf(cyan.copy(alpha = 0.65f), violet.copy(alpha = 0.60f)))
 
-  Row(
+  Box(
     modifier = modifier.testTag("floating_pen_box"),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    contentAlignment = Alignment.CenterStart,
   ) {
     AnimatedVisibility(
       visible = isExpanded,
@@ -92,22 +89,57 @@ fun FloatingPenBox(
     ) {
       Surface(
         shape = RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp),
-        color = Color(0xFF0B1325).copy(alpha = 0.92f),
+        color = Color(0xFF0B1325).copy(alpha = 0.94f),
         border = BorderStroke(1.2.dp, borderBrush),
         shadowElevation = 10.dp,
       ) {
         Column(
-          modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp).widthIn(min = 56.dp),
+          modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 10.dp).widthIn(min = 64.dp),
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Text(
-            text = "Pen Box",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xFF67E8F9),
-            fontSize = 10.sp,
-          )
+          // Header with integrated "<" Collapse button
+          Box(
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .clickable {
+                isExpanded = false
+                isRemovingMode = false
+              }
+              .testTag("pen_box_toggle_tab"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.ChevronLeft,
+                  contentDescription = "Collapse Pen Box",
+                  tint = Color.White,
+                  modifier = Modifier.size(16.dp),
+                )
+                Icon(
+                  imageVector = Icons.Outlined.Draw,
+                  contentDescription = null,
+                  tint = cyan,
+                  modifier = Modifier.size(14.dp),
+                )
+              }
+              Text(
+                text = "Pens",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF67E8F9),
+                fontSize = 10.sp,
+              )
+            }
+          }
 
           presets.forEach { preset ->
             val presetColor = Color(preset.colorArgb)
@@ -118,10 +150,9 @@ fun FloatingPenBox(
             val dotSize = (preset.size * 1.1f).coerceIn(10f, 24f).dp
 
             Box(contentAlignment = Alignment.Center) {
-              Surface(
+              Box(
                 modifier = Modifier
-                  .minimumInteractiveComponentSize()
-                  .size(40.dp)
+                  .size(48.dp)
                   .clip(CircleShape)
                   .combinedClickable(
                     onClick = {
@@ -138,46 +169,51 @@ fun FloatingPenBox(
                     },
                   )
                   .testTag("pen_box_item_${preset.id}"),
-                shape = CircleShape,
-                color = if (isActive) cyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
-                border = BorderStroke(
-                  width = if (isActive) 2.dp else 1.dp,
-                  color = when {
-                    isRemovingMode -> Color(0xFFFB7185)
-                    isActive -> cyan
-                    else -> Color.White.copy(alpha = 0.20f)
-                  },
-                ),
+                contentAlignment = Alignment.Center,
               ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Box(
-                    modifier = Modifier
-                      .size(dotSize)
-                      .clip(CircleShape)
-                      .background(presetColor.copy(alpha = if (preset.tool == InkTool.HIGHLIGHTER) 0.55f else 1f))
-                      .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
-                  )
-                  if (preset.tool == InkTool.CALLIGRAPHY) {
-                    Icon(
-                      imageVector = Icons.Rounded.Create,
-                      contentDescription = "Calligraphy",
-                      tint = Color.White,
-                      modifier = Modifier.size(11.dp),
+                Surface(
+                  modifier = Modifier.size(40.dp),
+                  shape = CircleShape,
+                  color = if (isActive) cyan.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                  border = BorderStroke(
+                    width = if (isActive) 2.dp else 1.dp,
+                    color = when {
+                      isRemovingMode -> Color(0xFFFB7185)
+                      isActive -> cyan
+                      else -> Color.White.copy(alpha = 0.20f)
+                    },
+                  ),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Box(
+                      modifier = Modifier
+                        .size(dotSize)
+                        .clip(CircleShape)
+                        .background(presetColor.copy(alpha = if (preset.tool == InkTool.HIGHLIGHTER) 0.55f else 1f))
+                        .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
                     )
-                  } else if (preset.tool == InkTool.HIGHLIGHTER) {
-                    Icon(
-                      imageVector = Icons.Outlined.Brush,
-                      contentDescription = "Highlighter",
-                      tint = Color.White,
-                      modifier = Modifier.size(11.dp),
-                    )
-                  } else if (preset.tool == InkTool.DASHED_LINE) {
-                    Icon(
-                      imageVector = Icons.Outlined.HorizontalRule,
-                      contentDescription = "Dashed",
-                      tint = Color.White,
-                      modifier = Modifier.size(11.dp),
-                    )
+                    if (preset.tool == InkTool.CALLIGRAPHY) {
+                      Icon(
+                        imageVector = Icons.Rounded.Create,
+                        contentDescription = "Calligraphy",
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp),
+                      )
+                    } else if (preset.tool == InkTool.HIGHLIGHTER) {
+                      Icon(
+                        imageVector = Icons.Outlined.Brush,
+                        contentDescription = "Highlighter",
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp),
+                      )
+                    } else if (preset.tool == InkTool.DASHED_LINE) {
+                      Icon(
+                        imageVector = Icons.Outlined.HorizontalRule,
+                        contentDescription = "Dashed",
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp),
+                      )
+                    }
                   }
                 }
               }
@@ -198,10 +234,9 @@ fun FloatingPenBox(
           }
 
           // Quick "+ Save Current" button
-          Surface(
+          Box(
             modifier = Modifier
-              .minimumInteractiveComponentSize()
-              .size(36.dp)
+              .size(48.dp)
               .clip(CircleShape)
               .clickable {
                 isRemovingMode = false
@@ -209,61 +244,73 @@ fun FloatingPenBox(
                 onAddCurrentPreset()
               }
               .testTag("pen_box_add_current"),
-            shape = CircleShape,
-            color = violet.copy(alpha = 0.28f),
-            border = BorderStroke(1.dp, violet.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center,
           ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "Add current pen to Pen Box",
-                tint = Color.White,
-                modifier = Modifier.size(18.dp),
-              )
+            Surface(
+              modifier = Modifier.size(36.dp),
+              shape = CircleShape,
+              color = violet.copy(alpha = 0.28f),
+              border = BorderStroke(1.dp, violet.copy(alpha = 0.65f)),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Rounded.Add,
+                  contentDescription = "Add current pen to Pen Box",
+                  tint = Color.White,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
             }
           }
         }
       }
     }
 
-    // Slim Edge-Docked Handle Tab
-    Surface(
-      shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
-      color = Color(0xFF0B1325).copy(alpha = 0.90f),
-      border = BorderStroke(1.dp, borderBrush),
-      shadowElevation = 6.dp,
-      modifier = Modifier
-        .minimumInteractiveComponentSize()
-        .clip(RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp))
-        .clickable {
-          isExpanded = !isExpanded
-          if (!isExpanded) isRemovingMode = false
-        }
-        .testTag("pen_box_toggle_tab"),
+    // Compact Edge-Docked Handle Tab (visible ONLY when collapsed, flush against left edge)
+    AnimatedVisibility(
+      visible = !isExpanded,
+      enter = fadeIn() + expandHorizontally(expandFrom = Alignment.Start),
+      exit = fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.Start),
     ) {
-      Column(
-        modifier = Modifier.padding(horizontal = 5.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+      Box(
+        modifier = Modifier
+          .widthIn(min = 48.dp)
+          .clip(RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp))
+          .clickable { isExpanded = true }
+          .testTag("pen_box_toggle_tab"),
+        contentAlignment = Alignment.CenterStart,
       ) {
-        Icon(
-          imageVector = if (isExpanded) Icons.Rounded.ChevronLeft else Icons.Rounded.ChevronRight,
-          contentDescription = if (isExpanded) "Collapse Pen Box" else "Expand Pen Box",
-          tint = Color.White,
-          modifier = Modifier.size(16.dp),
-        )
-        Icon(
-          imageVector = Icons.Outlined.Draw,
-          contentDescription = null,
-          tint = cyan,
-          modifier = Modifier.size(15.dp),
-        )
-        Text(
-          text = "${presets.size}",
-          color = Color.White,
-          fontSize = 10.sp,
-          fontWeight = FontWeight.Bold,
-        )
+        Surface(
+          shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+          color = Color(0xFF0B1325).copy(alpha = 0.92f),
+          border = BorderStroke(1.dp, borderBrush),
+          shadowElevation = 6.dp,
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.ChevronRight,
+              contentDescription = "Expand Pen Box",
+              tint = Color.White,
+              modifier = Modifier.size(16.dp),
+            )
+            Icon(
+              imageVector = Icons.Outlined.Draw,
+              contentDescription = null,
+              tint = cyan,
+              modifier = Modifier.size(15.dp),
+            )
+            Text(
+              text = "${presets.size}",
+              color = Color.White,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
       }
     }
   }

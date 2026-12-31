@@ -98,6 +98,7 @@ import com.example.data.model.RichBlock
 import com.example.data.model.RichBlockAccentPresets
 import com.example.data.model.RichBlockType
 import com.example.data.model.RichCoverBannerPresets
+import com.example.data.model.RichLinkHelper
 import com.example.data.model.RichPageDocument
 import com.example.data.model.RichPageFontStyle
 import com.example.data.model.RichPageIconPresets
@@ -262,6 +263,7 @@ fun BlockActionsSheet(
   canMoveUp: Boolean,
   canMoveDown: Boolean,
   onTurnInto: (RichBlockType) -> Unit,
+  onConvertToSubPage: () -> Unit = {},
   onSetColor: (String?) -> Unit,
   onDuplicate: () -> Unit,
   onMoveUp: () -> Unit,
@@ -319,6 +321,19 @@ fun BlockActionsSheet(
               label = { Text(t.label) },
             )
           }
+          FilterChip(
+            selected = false,
+            onClick = { onConvertToSubPage(); onDismiss() },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Outlined.Description,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+            },
+            label = { Text("Sub-page") },
+            modifier = Modifier.testTag("turn_into_subpage_chip"),
+          )
         }
       }
 
@@ -536,11 +551,14 @@ fun HyperlinkDialog(
             }
           }
         } else {
+          var urlError by remember { mutableStateOf<String?>(null) }
           OutlinedTextField(
             value = urlInput,
-            onValueChange = { urlInput = it },
+            onValueChange = { urlInput = it; urlError = null },
             label = { Text("URL") },
             placeholder = { Text("https://en.wikipedia.org/...") },
+            isError = urlError != null,
+            supportingText = urlError?.let { msg -> { Text(msg) } },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth().testTag("hyperlink_url_input"),
@@ -558,9 +576,12 @@ fun HyperlinkDialog(
             Spacer(Modifier.width(8.dp))
             Button(
               onClick = {
-                val raw = urlInput.trim()
-                val normalized = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) raw else "https://$raw"
-                onLinkUrl(normalized, displayText.ifBlank { normalized })
+                val normalized = RichLinkHelper.normalizeUrl(urlInput)
+                if (normalized == null) {
+                  urlError = "Enter a valid URL (e.g. example.com)"
+                } else {
+                  onLinkUrl(normalized, displayText.trim().ifBlank { normalized })
+                }
               },
               enabled = urlInput.isNotBlank(),
             ) {

@@ -97,13 +97,16 @@ fun CategoryDetailScreen(
   val childCategories = remember(categoryId, allCategories) {
     allCategories.filter { it.parentId == categoryId }.sortedBy { it.name.lowercase() }
   }
-  val directNotes = remember(categoryId, allNotes) {
-    allNotes.filter { it.categoryId == categoryId }
+  val topLevelNotes = remember(allNotes) {
+    allNotes.filter { it.parentNoteId.isNullOrBlank() }
   }
-  val notesCountByCategory = remember(allCategories, allNotes) {
+  val directNotes = remember(categoryId, topLevelNotes) {
+    topLevelNotes.filter { it.categoryId == categoryId }
+  }
+  val notesCountByCategory = remember(allCategories, topLevelNotes) {
     allCategories.associate { cat ->
       val ids = CategoryHierarchyHelper.collectSelfAndDescendantIds(cat.id, allCategories)
-      cat.id to allNotes.count { it.categoryId in ids }
+      cat.id to topLevelNotes.count { it.categoryId in ids }
     }
   }
 

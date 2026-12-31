@@ -196,4 +196,6 @@
     <string name="vault_open_action">ভল্ট খুলুন</string>
     <string name="vault_moved_snackbar">গোপন ভল্টে সরানো হয়েছে</string>
     <string name="vault_restored_snackbar">গোপন ভল্ট থেকে ফেরানো হয়েছে</string>
+    <string name="canvas_stroke_stabilization">স্ট্রোক স্ট্যাবিলাইজেশন</string>
+    <string name="canvas_stroke_stabilization_hint" formatted="false">কাঁপা হাতের লেখা মসৃণ করে (0% = সাধারণ, 100% = অতি মসৃণ)</string>
 </resources>

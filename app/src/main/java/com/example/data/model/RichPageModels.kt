@@ -1,5 +1,11 @@
 package com.example.data.model
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -7,6 +13,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
 import java.util.UUID
@@ -48,6 +55,22 @@ fun RichPageFontStyle.toFontFamily(): FontFamily =
     RichPageFontStyle.SANS -> FontFamily.SansSerif
     RichPageFontStyle.SERIF -> FontFamily.Serif
     RichPageFontStyle.MONO -> FontFamily.Monospace
+  }
+
+@Serializable
+enum class RichTextAlign(val displayName: String) {
+  LEFT("Left"),
+  CENTER("Center"),
+  RIGHT("Right"),
+  JUSTIFY("Justify"),
+}
+
+fun RichTextAlign.toComposeTextAlign(): TextAlign =
+  when (this) {
+    RichTextAlign.LEFT -> TextAlign.Left
+    RichTextAlign.CENTER -> TextAlign.Center
+    RichTextAlign.RIGHT -> TextAlign.Right
+    RichTextAlign.JUSTIFY -> TextAlign.Justify
   }
 
 @Serializable
@@ -93,7 +116,38 @@ data class RichSpanStyle(
   val linkUrl: String? = null,
 ) {
   val hasLink: Boolean get() = !linkNoteId.isNullOrBlank() || !linkUrl.isNullOrBlank()
+
+  val isEmpty: Boolean
+    get() = !bold && !italic && !underline && !strikethrough &&
+      fontSizeSp == null && fontStyle == null &&
+      textColorHex.isNullOrBlank() && highlightColorHex.isNullOrBlank() &&
+      !hasLink
+
+  fun sameStyleAs(other: RichSpanStyle): Boolean =
+    bold == other.bold &&
+      italic == other.italic &&
+      underline == other.underline &&
+      strikethrough == other.strikethrough &&
+      fontSizeSp == other.fontSizeSp &&
+      fontStyle == other.fontStyle &&
+      textColorHex == other.textColorHex &&
+      highlightColorHex == other.highlightColorHex &&
+      linkNoteId == other.linkNoteId &&
+      linkUrl == other.linkUrl
+
+  fun normalized(maxLen: Int): RichSpanStyle? {
+    if (maxLen <= 0 || isEmpty) return null
+    val s = minOf(start, end).coerceIn(0, maxLen)
+    val e = maxOf(start, end).coerceIn(0, maxLen)
+    return if (e > s) copy(start = s, end = e) else null
+  }
 }
+
+@Serializable
+data class SimpleNoteRichData(
+  val spans: List<RichSpanStyle> = emptyList(),
+  val textAlign: RichTextAlign = RichTextAlign.LEFT,
+)
 
 @Serializable
 data class RichTableData(
@@ -141,6 +195,7 @@ data class RichBlock(
   val isContentUri: Boolean = false,
   val mediaTitle: String = "",
   val mediaDurationMs: Long = 0L,
+  val textAlign: RichTextAlign = RichTextAlign.LEFT,
 )
 
 @Serializable
@@ -190,6 +245,8 @@ object RichPageJsonHelper {
   const val LINK_TAG_NOTE = "noteai_note_link"
   const val LINK_TAG_URL = "noteai_url_link"
 
+  private const val TAG = "RichPageModels"
+
   private val json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
@@ -199,17 +256,47 @@ object RichPageJsonHelper {
     if (raw.isNullOrBlank()) return RichPageDocument()
     return try {
       val doc = json.decodeFromString<RichPageDocument>(raw)
-      if (doc.blocks.isEmpty()) doc.copy(blocks = listOf(RichBlock(type = RichBlockType.TEXT)))
-      else doc
-    } catch (_: Exception) {
+      val sanitizedBlocks = doc.blocks.map { block ->
+        block.copy(spans = RichSpanEngine.normalizeSpans(block.spans, block.text.length))
+      }
+      if (sanitizedBlocks.isEmpty()) doc.copy(blocks = listOf(RichBlock(type = RichBlockType.TEXT)))
+      else doc.copy(blocks = sanitizedBlocks)
+    } catch (ex: Exception) {
+      Log.e(TAG, "Failed to parse RichPageDocument", ex)
       RichPageDocument()
     }
   }
 
   fun encode(doc: RichPageDocument): String =
     try {
-      json.encodeToString(doc)
-    } catch (_: Exception) {
+      val sanitized = doc.copy(
+        blocks = doc.blocks.map { block ->
+          block.copy(spans = RichSpanEngine.normalizeSpans(block.spans, block.text.length))
+        }
+      )
+      json.encodeToString(sanitized)
+    } catch (ex: Exception) {
+      Log.e(TAG, "Failed to encode RichPageDocument", ex)
+      ""
+    }
+
+  fun parseSimpleRichData(raw: String?, textLength: Int): SimpleNoteRichData {
+    if (raw.isNullOrBlank()) return SimpleNoteRichData()
+    return try {
+      val parsed = json.decodeFromString<SimpleNoteRichData>(raw)
+      parsed.copy(spans = RichSpanEngine.normalizeSpans(parsed.spans, textLength))
+    } catch (ex: Exception) {
+      Log.e(TAG, "Failed to parse SimpleNoteRichData", ex)
+      SimpleNoteRichData()
+    }
+  }
+
+  fun encodeSimpleRichData(data: SimpleNoteRichData, textLength: Int): String =
+    try {
+      val sanitized = data.copy(spans = RichSpanEngine.normalizeSpans(data.spans, textLength))
+      json.encodeToString(sanitized)
+    } catch (ex: Exception) {
+      Log.e(TAG, "Failed to encode SimpleNoteRichData", ex)
       ""
     }
 
@@ -335,10 +422,10 @@ object RichPageJsonHelper {
       append(text)
       val len = text.length
       if (len == 0) return@buildAnnotatedString
-      spans.forEach { span ->
-        val s = span.start.coerceIn(0, len)
-        val e = span.end.coerceIn(0, len)
-        if (e <= s) return@forEach
+      spans.forEach { rawSpan ->
+        val span = rawSpan.normalized(len) ?: return@forEach
+        val s = span.start
+        val e = span.end
 
         val decos = mutableListOf<TextDecoration>()
         if (span.underline || span.hasLink) decos.add(TextDecoration.Underline)
@@ -385,6 +472,356 @@ object RichPageJsonHelper {
       Color(android.graphics.Color.parseColor(hex))
     } catch (_: Exception) {
       Color.Unspecified
+    }
+  }
+}
+
+/**
+ * Interval-splitting inline span engine shared by Rich Page blocks and Simple Note text editors.
+ * Guarantees 0 <= start <= end <= text.length and exact per-substring toggling.
+ */
+object RichSpanEngine {
+  fun safeRange(rawStart: Int, rawEnd: Int, textLength: Int): Pair<Int, Int> {
+    val max = textLength.coerceAtLeast(0)
+    val a = rawStart.coerceIn(0, max)
+    val b = rawEnd.coerceIn(0, max)
+    return minOf(a, b) to maxOf(a, b)
+  }
+
+  fun safeSubstring(text: String, rawStart: Int, rawEnd: Int): String {
+    if (text.isEmpty()) return ""
+    val (s, e) = safeRange(rawStart, rawEnd, text.length)
+    return if (e > s) text.substring(s, e) else ""
+  }
+
+  fun normalizeSpans(spans: List<RichSpanStyle>, textLength: Int): List<RichSpanStyle> {
+    if (spans.isEmpty() || textLength <= 0) return emptyList()
+    val valid = spans.mapNotNull { it.normalized(textLength) }
+    if (valid.isEmpty()) return emptyList()
+
+    // Collect boundary points to build a clean non-overlapping sorted partition
+    val points = sortedSetOf<Int>()
+    valid.forEach {
+      points.add(it.start)
+      points.add(it.end)
+    }
+    val coords = points.toList()
+    val merged = mutableListOf<RichSpanStyle>()
+    for (i in 0 until coords.lastIndex) {
+      val s = coords[i]
+      val e = coords[i + 1]
+      if (e <= s) continue
+      val covering = valid.filter { it.start <= s && it.end >= e }
+      if (covering.isEmpty()) continue
+      var combined = RichSpanStyle(start = s, end = e)
+      covering.forEach { sp ->
+        combined = combined.copy(
+          bold = combined.bold || sp.bold,
+          italic = combined.italic || sp.italic,
+          underline = combined.underline || sp.underline,
+          strikethrough = combined.strikethrough || sp.strikethrough,
+          fontSizeSp = sp.fontSizeSp ?: combined.fontSizeSp,
+          fontStyle = sp.fontStyle ?: combined.fontStyle,
+          textColorHex = sp.textColorHex ?: combined.textColorHex,
+          highlightColorHex = sp.highlightColorHex ?: combined.highlightColorHex,
+          linkNoteId = sp.linkNoteId ?: combined.linkNoteId,
+          linkUrl = sp.linkUrl ?: combined.linkUrl,
+        )
+      }
+      if (!combined.isEmpty) {
+        val last = merged.lastOrNull()
+        if (last != null && last.end == s && last.sameStyleAs(combined)) {
+          merged[merged.lastIndex] = last.copy(end = e)
+        } else {
+          merged.add(combined)
+        }
+      }
+    }
+    return merged
+  }
+
+  fun applyToRange(
+    spans: List<RichSpanStyle>,
+    textLength: Int,
+    rawStart: Int,
+    rawEnd: Int,
+    transform: (RichSpanStyle) -> RichSpanStyle,
+  ): List<RichSpanStyle> {
+    val (s, e) = safeRange(rawStart, rawEnd, textLength)
+    if (e <= s) return normalizeSpans(spans, textLength)
+    val base = normalizeSpans(spans, textLength)
+    val result = mutableListOf<RichSpanStyle>()
+    var cursor = s
+
+    // Keep untouched pieces outside [s, e] and transform every sub-interval inside [s, e]
+    base.forEach { sp ->
+      if (sp.end <= s || sp.start >= e) {
+        result.add(sp)
+      } else {
+        if (sp.start < s) {
+          result.add(sp.copy(end = s))
+        }
+        val overlapStart = maxOf(sp.start, s)
+        val overlapEnd = minOf(sp.end, e)
+        if (overlapStart > cursor) {
+          val unstyled = transform(RichSpanStyle(start = cursor, end = overlapStart))
+          if (!unstyled.isEmpty) result.add(unstyled.copy(start = cursor, end = overlapStart))
+        }
+        val updated = transform(sp.copy(start = overlapStart, end = overlapEnd))
+        if (!updated.isEmpty) result.add(updated.copy(start = overlapStart, end = overlapEnd))
+        cursor = overlapEnd
+        if (sp.end > e) {
+          result.add(sp.copy(start = e))
+        }
+      }
+    }
+    if (cursor < e) {
+      val tail = transform(RichSpanStyle(start = cursor, end = e))
+      if (!tail.isEmpty) result.add(tail.copy(start = cursor, end = e))
+    }
+    return normalizeSpans(result, textLength)
+  }
+
+  fun isFlagFullyActive(
+    spans: List<RichSpanStyle>,
+    textLength: Int,
+    rawStart: Int,
+    rawEnd: Int,
+    predicate: (RichSpanStyle) -> Boolean,
+  ): Boolean {
+    val (s, e) = safeRange(rawStart, rawEnd, textLength)
+    if (e <= s) return false
+    val base = normalizeSpans(spans, textLength)
+    var coveredUpTo = s
+    base.sortedBy { it.start }.forEach { sp ->
+      if (!predicate(sp) || sp.end <= coveredUpTo) return@forEach
+      if (sp.start > coveredUpTo) return false
+      coveredUpTo = maxOf(coveredUpTo, sp.end)
+      if (coveredUpTo >= e) return true
+    }
+    return coveredUpTo >= e
+  }
+
+  fun toggleFlag(
+    spans: List<RichSpanStyle>,
+    textLength: Int,
+    rawStart: Int,
+    rawEnd: Int,
+    flag: String,
+  ): List<RichSpanStyle> {
+    val (s, e) = safeRange(rawStart, rawEnd, textLength)
+    if (e <= s) return normalizeSpans(spans, textLength)
+    val predicate: (RichSpanStyle) -> Boolean = when (flag) {
+      "bold" -> { sp -> sp.bold }
+      "italic" -> { sp -> sp.italic }
+      "underline" -> { sp -> sp.underline }
+      "strike" -> { sp -> sp.strikethrough }
+      else -> return normalizeSpans(spans, textLength)
+    }
+    val turnOn = !isFlagFullyActive(spans, textLength, s, e, predicate)
+    return applyToRange(spans, textLength, s, e) { sp ->
+      when (flag) {
+        "bold" -> sp.copy(bold = turnOn)
+        "italic" -> sp.copy(italic = turnOn)
+        "underline" -> sp.copy(underline = turnOn)
+        "strike" -> sp.copy(strikethrough = turnOn)
+        else -> sp
+      }
+    }
+  }
+
+  fun resolveActiveStyle(
+    spans: List<RichSpanStyle>,
+    textLength: Int,
+    rawStart: Int,
+    rawEnd: Int,
+    pendingStyle: RichSpanStyle? = null,
+  ): RichSpanStyle {
+    val (s, e) = safeRange(rawStart, rawEnd, textLength)
+    if (e == s) {
+      if (pendingStyle != null && !pendingStyle.isEmpty) return pendingStyle.copy(start = s, end = e)
+      val atCursor = normalizeSpans(spans, textLength).firstOrNull { s > it.start && s <= it.end }
+        ?: normalizeSpans(spans, textLength).firstOrNull { s in it.start..it.end }
+      return atCursor ?: RichSpanStyle(start = s, end = e)
+    }
+    val base = normalizeSpans(spans, textLength)
+    val overlapping = base.filter { it.end > s && it.start < e }
+    val first = overlapping.firstOrNull()
+    return RichSpanStyle(
+      start = s,
+      end = e,
+      bold = isFlagFullyActive(base, textLength, s, e) { it.bold },
+      italic = isFlagFullyActive(base, textLength, s, e) { it.italic },
+      underline = isFlagFullyActive(base, textLength, s, e) { it.underline },
+      strikethrough = isFlagFullyActive(base, textLength, s, e) { it.strikethrough },
+      fontSizeSp = first?.fontSizeSp,
+      fontStyle = first?.fontStyle,
+      textColorHex = first?.textColorHex,
+      highlightColorHex = first?.highlightColorHex,
+      linkNoteId = overlapping.firstOrNull { !it.linkNoteId.isNullOrBlank() }?.linkNoteId,
+      linkUrl = overlapping.firstOrNull { !it.linkUrl.isNullOrBlank() }?.linkUrl,
+    )
+  }
+
+  fun findLinkSpanAt(
+    spans: List<RichSpanStyle>,
+    textLength: Int,
+    rawOffset: Int,
+  ): RichSpanStyle? {
+    if (textLength <= 0 || spans.isEmpty()) return null
+    val offset = rawOffset.coerceIn(0, textLength)
+    val normalized = normalizeSpans(spans, textLength).filter { it.hasLink }
+    return normalized.firstOrNull { offset >= it.start && offset < it.end }
+      ?: normalized.firstOrNull { offset in it.start..it.end }
+  }
+
+  fun removeHyperlink(spans: List<RichSpanStyle>, target: RichSpanStyle, textLength: Int): List<RichSpanStyle> {
+    val (ts, te) = safeRange(target.start, target.end, textLength)
+    return normalizeSpans(spans, textLength).mapNotNull { sp ->
+      val sameLink = sp.linkNoteId == target.linkNoteId && sp.linkUrl == target.linkUrl &&
+        sp.start == ts && sp.end == te
+      if (sameLink) {
+        val cleaned = sp.copy(linkNoteId = null, linkUrl = null)
+        if (cleaned.isEmpty) null else cleaned
+      } else {
+        sp
+      }
+    }
+  }
+
+  /**
+   * Prefix + suffix diff adjustment so editing/replacing text anywhere in a block
+   * safely preserves surrounding spans and applies pendingStyle to newly inserted chars.
+   */
+  fun adjustSpansForTextChange(
+    oldText: String,
+    newText: String,
+    spans: List<RichSpanStyle>,
+    pendingStyle: RichSpanStyle? = null,
+  ): List<RichSpanStyle> {
+    if (oldText == newText) return normalizeSpans(spans, newText.length)
+    val newLen = newText.length
+    if (newLen == 0) return emptyList()
+
+    val oldLen = oldText.length
+    val minLen = minOf(oldLen, newLen)
+    var prefix = 0
+    while (prefix < minLen && oldText[prefix] == newText[prefix]) prefix++
+
+    var suffix = 0
+    val maxSuffix = minLen - prefix
+    while (suffix < maxSuffix && oldText[oldLen - 1 - suffix] == newText[newLen - 1 - suffix]) {
+      suffix++
+    }
+
+    val oldEditStart = prefix
+    val oldEditEnd = oldLen - suffix
+    val newEditEnd = newLen - suffix
+    val delta = newLen - oldLen
+
+    val adjusted = mutableListOf<RichSpanStyle>()
+    spans.forEach { raw ->
+      val sp = raw.normalized(oldLen) ?: return@forEach
+      val s = sp.start
+      val e = sp.end
+      when {
+        // Entirely before the edit
+        e <= oldEditStart -> adjusted.add(sp)
+        // Entirely after the edit
+        s >= oldEditEnd -> {
+          val ns = (s + delta).coerceIn(0, newLen)
+          val ne = (e + delta).coerceIn(0, newLen)
+          if (ne > ns) adjusted.add(sp.copy(start = ns, end = ne))
+        }
+        // Edit is inside or overlaps the span
+        else -> {
+          val ns = if (s <= oldEditStart) s else newEditEnd
+          val ne = if (e >= oldEditEnd) (e + delta) else oldEditStart
+          val cs = ns.coerceIn(0, newLen)
+          val ce = ne.coerceIn(0, newLen)
+          if (ce > cs) {
+            adjusted.add(sp.copy(start = cs, end = ce))
+          } else if (s < oldEditStart) {
+            val leftEnd = oldEditStart.coerceIn(0, newLen)
+            if (leftEnd > s) adjusted.add(sp.copy(start = s, end = leftEnd))
+          }
+        }
+      }
+    }
+
+    val insertedLen = newEditEnd - oldEditStart
+    if (insertedLen > 0 && pendingStyle != null && !pendingStyle.isEmpty) {
+      val s = oldEditStart.coerceIn(0, newLen)
+      val e = newEditEnd.coerceIn(0, newLen)
+      if (e > s) {
+        adjusted.add(pendingStyle.copy(start = s, end = e))
+      }
+    }
+
+    return normalizeSpans(adjusted, newLen)
+  }
+}
+
+/**
+ * Safe hyperlink URL normalizer and launcher preventing crashes or abrupt app exits.
+ */
+object RichLinkHelper {
+  private const val TAG = "RichLinkHelper"
+
+  fun normalizeUrl(raw: String): String? {
+    val cleaned = raw.trim().replace(Regex("[\\r\\n\\t]"), "")
+    if (cleaned.isBlank()) return null
+    val withScheme =
+      when {
+        cleaned.startsWith("http://", true) ||
+          cleaned.startsWith("https://", true) ||
+          cleaned.startsWith("mailto:", true) ||
+          cleaned.startsWith("tel:", true) -> cleaned
+        cleaned.contains("://") -> cleaned
+        else -> "https://$cleaned"
+      }
+    return try {
+      val uri = Uri.parse(withScheme)
+      val scheme = uri.scheme?.lowercase()
+      if (scheme in setOf("mailto", "tel")) {
+        withScheme
+      } else if (scheme in setOf("http", "https") && !uri.host.isNullOrBlank()) {
+        withScheme
+      } else {
+        null
+      }
+    } catch (ex: Exception) {
+      Log.e(TAG, "Invalid URL: $raw", ex)
+      null
+    }
+  }
+
+  /**
+   * Returns null on success, or a user-friendly error message on failure.
+   * Never throws or finishes the host Activity.
+   */
+  fun openExternalUrlSafely(context: Context, rawUrl: String): String? {
+    val normalized = normalizeUrl(rawUrl)
+      ?: return "This link URL looks invalid."
+    return try {
+      val uri = Uri.parse(normalized)
+      val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+        if (context !is Activity) {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      }
+      context.startActivity(intent)
+      null
+    } catch (ex: ActivityNotFoundException) {
+      Log.e(TAG, "No app available to open URL: $normalized", ex)
+      "No app found to open this link."
+    } catch (ex: SecurityException) {
+      Log.e(TAG, "Security error opening URL: $normalized", ex)
+      "Unable to open this link safely."
+    } catch (ex: Exception) {
+      Log.e(TAG, "Unexpected error opening URL: $normalized", ex)
+      "Could not open link."
     }
   }
 }

@@ -1,5 +1,6 @@
 package com.example.ui.richpage
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,13 +9,16 @@ import com.example.data.model.NoteType
 import com.example.data.model.PaperTemplate
 import com.example.data.model.RichBlock
 import com.example.data.model.RichBlockType
+import com.example.data.model.RichLinkHelper
 import com.example.data.model.RichMcqData
 import com.example.data.model.RichPageDocument
 import com.example.data.model.RichPageFontStyle
 import com.example.data.model.RichPageJsonHelper
 import com.example.data.model.RichPageTheme
+import com.example.data.model.RichSpanEngine
 import com.example.data.model.RichSpanStyle
 import com.example.data.model.RichTableData
+import com.example.data.model.RichTextAlign
 import com.example.data.remote.AiActionType
 import com.example.data.remote.AiRequest
 import com.example.data.remote.GeminiAiService
@@ -39,6 +43,8 @@ data class RichPageUiState(
   val noteId: String = "",
   val title: String = "",
   val isLocked: Boolean = false,
+  val isVaultProtected: Boolean = false,
+  val tags: List<String> = emptyList(),
   val parentNoteId: String? = null,
   val categoryId: Long? = null,
   val coverColor: String = "#1D3557",
@@ -48,6 +54,11 @@ data class RichPageUiState(
   val focusedBlockId: String? = null,
   val activeSelectionStart: Int = 0,
   val activeSelectionEnd: Int = 0,
+  val lastNonCollapsedBlockId: String? = null,
+  val lastNonCollapsedStart: Int = 0,
+  val lastNonCollapsedEnd: Int = 0,
+  val pendingStyle: RichSpanStyle? = null,
+  val pendingCursorJump: Pair<String, Int>? = null,
   val canUndo: Boolean = false,
   val canRedo: Boolean = false,
   val breadcrumbs: List<RichPageBreadcrumb> = emptyList(),
@@ -64,6 +75,41 @@ data class RichPageUiState(
   val wordCount: Int get() = RichPageJsonHelper.wordCount(document)
   val charCount: Int get() = RichPageJsonHelper.charCount(document)
   val focusedBlock: RichBlock? get() = document.blocks.firstOrNull { it.id == focusedBlockId }
+
+  val hasSelectedText: Boolean
+    get() {
+      val block = focusedBlock ?: return false
+      val (s, e) = effectiveSelectionRange(block) ?: return false
+      return e > s
+    }
+
+  fun effectiveSelectionRange(block: RichBlock): Pair<Int, Int>? {
+    if (block.text.isEmpty()) return null
+    val (cs, ce) = RichSpanEngine.safeRange(activeSelectionStart, activeSelectionEnd, block.text.length)
+    if (focusedBlockId == block.id && ce > cs) return cs to ce
+    if (lastNonCollapsedBlockId == block.id) {
+      val (ls, le) = RichSpanEngine.safeRange(lastNonCollapsedStart, lastNonCollapsedEnd, block.text.length)
+      if (le > ls) return ls to le
+    }
+    return null
+  }
+
+  val activeStyle: RichSpanStyle
+    get() {
+      val block = focusedBlock ?: return pendingStyle ?: RichSpanStyle(0, 0)
+      val nonCollapsed = effectiveSelectionRange(block)
+      return if (nonCollapsed != null) {
+        RichSpanEngine.resolveActiveStyle(block.spans, block.text.length, nonCollapsed.first, nonCollapsed.second)
+      } else {
+        RichSpanEngine.resolveActiveStyle(
+          block.spans,
+          block.text.length,
+          activeSelectionStart,
+          activeSelectionEnd,
+          pendingStyle = pendingStyle,
+        )
+      }
+    }
 }
 
 class RichPageViewModel(
@@ -120,6 +166,8 @@ class RichPageViewModel(
               noteId = note.id,
               title = note.title,
               isLocked = note.isLocked,
+              isVaultProtected = sourceInsideVault,
+              tags = note.tags.map { tag -> tag.name },
               parentNoteId = note.parentNoteId,
               categoryId = note.categoryId,
               coverColor = note.coverColor,
@@ -136,6 +184,8 @@ class RichPageViewModel(
           _uiState.update {
             it.copy(
               isLocked = note.isLocked,
+              isVaultProtected = sourceInsideVault,
+              tags = note.tags.map { tag -> tag.name },
               parentNoteId = note.parentNoteId,
               categoryId = note.categoryId,
               coverColor = note.coverColor,
@@ -178,23 +228,48 @@ class RichPageViewModel(
     }
   }
 
-  fun focusBlock(blockId: String, selectionStart: Int = 0, selectionEnd: Int = 0) {
-    _uiState.update {
-      it.copy(
-        focusedBlockId = blockId,
-        activeSelectionStart = selectionStart,
-        activeSelectionEnd = selectionEnd,
-      )
+  fun focusBlock(blockId: String) {
+    _uiState.update { state ->
+      if (state.focusedBlockId == blockId) {
+        // Preserve existing selection when toolbar or focus briefly flickers on the same block
+        state
+      } else {
+        state.copy(
+          focusedBlockId = blockId,
+          activeSelectionStart = 0,
+          activeSelectionEnd = 0,
+          pendingStyle = null,
+        )
+      }
     }
   }
 
   fun updateSelection(blockId: String, start: Int, end: Int) {
-    _uiState.update {
-      it.copy(
-        focusedBlockId = blockId,
-        activeSelectionStart = minOf(start, end),
-        activeSelectionEnd = maxOf(start, end),
-      )
+    _uiState.update { state ->
+      val blockLen = state.document.blocks.firstOrNull { it.id == blockId }?.text?.length ?: maxOf(start, end, 0)
+      val (s, e) = RichSpanEngine.safeRange(start, end, blockLen)
+      if (e > s) {
+        state.copy(
+          focusedBlockId = blockId,
+          activeSelectionStart = s,
+          activeSelectionEnd = e,
+          lastNonCollapsedBlockId = blockId,
+          lastNonCollapsedStart = s,
+          lastNonCollapsedEnd = e,
+          pendingStyle = null,
+        )
+      } else {
+        val movedCursor = state.focusedBlockId != blockId || state.activeSelectionStart != s || state.activeSelectionEnd != e
+        state.copy(
+          focusedBlockId = blockId,
+          activeSelectionStart = s,
+          activeSelectionEnd = e,
+          // Keep lastNonCollapsed only when focus momentarily collapses without moving text? Clear on deliberate tap.
+          lastNonCollapsedBlockId = if (movedCursor && state.activeSelectionEnd > state.activeSelectionStart) null else state.lastNonCollapsedBlockId,
+          lastNonCollapsedStart = if (movedCursor && state.activeSelectionEnd > state.activeSelectionStart) 0 else state.lastNonCollapsedStart,
+          lastNonCollapsedEnd = if (movedCursor && state.activeSelectionEnd > state.activeSelectionStart) 0 else state.lastNonCollapsedEnd,
+        )
+      }
     }
   }
 
@@ -275,10 +350,17 @@ class RichPageViewModel(
 
   private suspend fun persistDocument(doc: RichPageDocument) {
     _uiState.update { it.copy(isSaving = true) }
-    val encoded = RichPageJsonHelper.encode(doc)
-    val plain = RichPageJsonHelper.buildPlainText(doc)
-    noteRepository.updateRichPageJson(noteId, encoded, plain)
-    _uiState.update { it.copy(isSaving = false) }
+    try {
+      val encoded = RichPageJsonHelper.encode(doc)
+      if (encoded.isNotBlank()) {
+        val plain = RichPageJsonHelper.buildPlainText(doc)
+        noteRepository.updateRichPageJson(noteId, encoded, plain)
+      }
+    } catch (ex: Exception) {
+      Log.e("RichPageViewModel", "Failed to persist RichPageDocument for note=$noteId", ex)
+    } finally {
+      _uiState.update { it.copy(isSaving = false) }
+    }
   }
 
   // ---- Header & Theme ----
@@ -344,44 +426,33 @@ class RichPageViewModel(
     return newBlock.id
   }
 
-  fun updateBlockText(blockId: String, newText: String) {
-    val doc = _uiState.value.document
+  fun updateBlockText(blockId: String, newText: String, newSelectionStart: Int? = null, newSelectionEnd: Int? = null) {
+    val state = _uiState.value
+    val doc = state.document
+    val pending = if (state.focusedBlockId == blockId) state.pendingStyle else null
     val blocks = doc.blocks.map { block ->
       if (block.id != blockId) return@map block
-      val adjustedSpans = adjustSpansForTextChange(block.text, newText, block.spans)
+      val adjustedSpans = RichSpanEngine.adjustSpansForTextChange(block.text, newText, block.spans, pendingStyle = pending)
       block.copy(text = newText, spans = adjustedSpans)
     }
     applyDocumentMutation(doc.copy(blocks = blocks), recordUndo = false, newFocusBlockId = blockId)
+    if (newSelectionStart != null && newSelectionEnd != null) {
+      val (s, e) = RichSpanEngine.safeRange(newSelectionStart, newSelectionEnd, newText.length)
+      _uiState.update {
+        it.copy(
+          activeSelectionStart = s,
+          activeSelectionEnd = e,
+          lastNonCollapsedBlockId = if (e > s) blockId else null,
+          lastNonCollapsedStart = if (e > s) s else 0,
+          lastNonCollapsedEnd = if (e > s) e else 0,
+        )
+      }
+    }
   }
 
   fun commitBlockUndoCheckpoint() {
     pushUndo(_uiState.value.document)
     _uiState.update { it.copy(canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty()) }
-  }
-
-  private fun adjustSpansForTextChange(
-    oldText: String,
-    newText: String,
-    spans: List<RichSpanStyle>,
-  ): List<RichSpanStyle> {
-    if (spans.isEmpty() || oldText == newText) return spans
-    val maxLen = newText.length
-    if (maxLen == 0) return emptyList()
-    val delta = newText.length - oldText.length
-    var prefix = 0
-    val minLen = minOf(oldText.length, newText.length)
-    while (prefix < minLen && oldText[prefix] == newText[prefix]) prefix++
-    return spans.mapNotNull { span ->
-      val s = when {
-        span.start >= prefix -> (span.start + delta).coerceIn(0, maxLen)
-        else -> span.start.coerceIn(0, maxLen)
-      }
-      val e = when {
-        span.end > prefix -> (span.end + delta).coerceIn(0, maxLen)
-        else -> span.end.coerceIn(0, maxLen)
-      }
-      if (e <= s) null else span.copy(start = s, end = e)
-    }
   }
 
   fun toggleBlockExpanded(blockId: String) {
@@ -450,56 +521,104 @@ class RichPageViewModel(
     applyDocumentMutation(doc.copy(blocks = blocks), newFocusBlockId = blocks.firstOrNull()?.id)
   }
 
-  // ---- Rich Text Formatting ----
-  private fun activeRangeFor(block: RichBlock): Pair<Int, Int>? {
-    if (block.text.isEmpty()) return null
+  // ---- Rich Text Formatting & Alignment ----
+  fun setBlockTextAlign(align: RichTextAlign) {
+    val blockId = _uiState.value.focusedBlockId ?: _uiState.value.document.blocks.firstOrNull()?.id ?: return
+    mutateBlock(blockId) { it.copy(textAlign = align) }
+  }
+
+  /**
+   * Returns true if applied to a selected range, or false if toggled as a pending typing style.
+   */
+  fun toggleSpanFlag(flag: String): Boolean {
     val state = _uiState.value
-    val s = state.activeSelectionStart.coerceIn(0, block.text.length)
-    val e = state.activeSelectionEnd.coerceIn(0, block.text.length)
-    return if (e > s) s to e else 0 to block.text.length
+    val block = state.focusedBlock ?: return false
+    val range = state.effectiveSelectionRange(block)
+    if (range != null) {
+      val updated = RichSpanEngine.toggleFlag(block.spans, block.text.length, range.first, range.second, flag)
+      mutateBlock(block.id) { it.copy(spans = updated) }
+      return true
+    }
+    val cur = state.pendingStyle ?: RichSpanStyle(0, 0)
+    val next = when (flag) {
+      "bold" -> cur.copy(bold = !cur.bold)
+      "italic" -> cur.copy(italic = !cur.italic)
+      "underline" -> cur.copy(underline = !cur.underline)
+      "strike" -> cur.copy(strikethrough = !cur.strikethrough)
+      else -> return false
+    }
+    _uiState.update { it.copy(pendingStyle = if (next.isEmpty) null else next) }
+    return false
   }
 
-  fun toggleSpanFlag(flag: String) {
-    val block = _uiState.value.focusedBlock ?: return
-    val (s, e) = activeRangeFor(block) ?: return
-    val matching = block.spans.firstOrNull { it.start == s && it.end == e }
-    val updatedSpan =
-      when (flag) {
-        "bold" -> (matching ?: RichSpanStyle(s, e)).let { it.copy(bold = !it.bold) }
-        "italic" -> (matching ?: RichSpanStyle(s, e)).let { it.copy(italic = !it.italic) }
-        "underline" -> (matching ?: RichSpanStyle(s, e)).let { it.copy(underline = !it.underline) }
-        "strike" -> (matching ?: RichSpanStyle(s, e)).let { it.copy(strikethrough = !it.strikethrough) }
-        else -> return
+  fun applyFontSize(sizeSp: Float?): Boolean {
+    val state = _uiState.value
+    val block = state.focusedBlock ?: return false
+    val range = state.effectiveSelectionRange(block)
+    if (range != null) {
+      val updated = RichSpanEngine.applyToRange(block.spans, block.text.length, range.first, range.second) {
+        it.copy(fontSizeSp = sizeSp)
       }
-    upsertSpan(block.id, updatedSpan)
+      mutateBlock(block.id) { it.copy(spans = updated) }
+      return true
+    }
+    val next = (state.pendingStyle ?: RichSpanStyle(0, 0)).copy(fontSizeSp = sizeSp)
+    _uiState.update { it.copy(pendingStyle = if (next.isEmpty) null else next) }
+    return false
   }
 
-  fun applyFontSize(sizeSp: Float?) {
-    val block = _uiState.value.focusedBlock ?: return
-    val (s, e) = activeRangeFor(block) ?: return
-    val matching = block.spans.firstOrNull { it.start == s && it.end == e } ?: RichSpanStyle(s, e)
-    upsertSpan(block.id, matching.copy(fontSizeSp = sizeSp))
+  fun applySpanFontStyle(style: RichPageFontStyle?): Boolean {
+    val state = _uiState.value
+    val block = state.focusedBlock ?: return false
+    val range = state.effectiveSelectionRange(block)
+    if (range != null) {
+      val updated = RichSpanEngine.applyToRange(block.spans, block.text.length, range.first, range.second) {
+        it.copy(fontStyle = style)
+      }
+      mutateBlock(block.id) { it.copy(spans = updated) }
+      return true
+    }
+    val next = (state.pendingStyle ?: RichSpanStyle(0, 0)).copy(fontStyle = style)
+    _uiState.update { it.copy(pendingStyle = if (next.isEmpty) null else next) }
+    return false
   }
 
-  fun applySpanFontStyle(style: RichPageFontStyle?) {
-    val block = _uiState.value.focusedBlock ?: return
-    val (s, e) = activeRangeFor(block) ?: return
-    val matching = block.spans.firstOrNull { it.start == s && it.end == e } ?: RichSpanStyle(s, e)
-    upsertSpan(block.id, matching.copy(fontStyle = style))
+  fun applyTextColor(colorHex: String?): Boolean {
+    val state = _uiState.value
+    val block = state.focusedBlock ?: return false
+    val range = state.effectiveSelectionRange(block)
+    if (range != null) {
+      val updated = RichSpanEngine.applyToRange(block.spans, block.text.length, range.first, range.second) {
+        it.copy(textColorHex = colorHex)
+      }
+      mutateBlock(block.id) { it.copy(spans = updated) }
+      return true
+    }
+    val next = (state.pendingStyle ?: RichSpanStyle(0, 0)).copy(textColorHex = colorHex)
+    _uiState.update { it.copy(pendingStyle = if (next.isEmpty) null else next) }
+    return false
   }
 
-  fun applyTextColor(colorHex: String?) {
-    val block = _uiState.value.focusedBlock ?: return
-    val (s, e) = activeRangeFor(block) ?: return
-    val matching = block.spans.firstOrNull { it.start == s && it.end == e } ?: RichSpanStyle(s, e)
-    upsertSpan(block.id, matching.copy(textColorHex = colorHex))
+  fun applyHighlightColor(colorHex: String?): Boolean {
+    val state = _uiState.value
+    val block = state.focusedBlock ?: return false
+    val range = state.effectiveSelectionRange(block)
+    if (range != null) {
+      val updated = RichSpanEngine.applyToRange(block.spans, block.text.length, range.first, range.second) {
+        it.copy(highlightColorHex = colorHex)
+      }
+      mutateBlock(block.id) { it.copy(spans = updated) }
+      return true
+    }
+    val next = (state.pendingStyle ?: RichSpanStyle(0, 0)).copy(highlightColorHex = colorHex)
+    _uiState.update { it.copy(pendingStyle = if (next.isEmpty) null else next) }
+    return false
   }
 
-  fun applyHighlightColor(colorHex: String?) {
-    val block = _uiState.value.focusedBlock ?: return
-    val (s, e) = activeRangeFor(block) ?: return
-    val matching = block.spans.firstOrNull { it.start == s && it.end == e } ?: RichSpanStyle(s, e)
-    upsertSpan(block.id, matching.copy(highlightColorHex = colorHex))
+  fun consumePendingCursorJump(blockId: String) {
+    _uiState.update { state ->
+      if (state.pendingCursorJump?.first == blockId) state.copy(pendingCursorJump = null) else state
+    }
   }
 
   fun applyHyperlink(
@@ -509,55 +628,75 @@ class RichPageViewModel(
     displayTextOverride: String? = null,
     linkNoteId: String? = null,
     linkUrl: String? = null,
-  ) {
-    val doc = _uiState.value.document
-    val blocks = doc.blocks.map { block ->
-      if (block.id != blockId) return@map block
-      var newText = block.text
-      val s: Int
-      val e: Int
-      if (!displayTextOverride.isNullOrBlank() && start == end) {
-        val insertAt = start.coerceIn(0, newText.length)
-        val prefix = if (insertAt > 0 && !newText[insertAt - 1].isWhitespace()) " " else ""
-        val insertion = "$prefix$displayTextOverride"
-        newText = newText.substring(0, insertAt) + insertion + newText.substring(insertAt)
-        s = insertAt + prefix.length
-        e = s + displayTextOverride.length
-      } else {
-        s = minOf(start, end).coerceIn(0, newText.length)
-        e = maxOf(start, end).coerceIn(0, newText.length)
+  ): Boolean {
+    return try {
+      val safeUrl = if (!linkUrl.isNullOrBlank()) RichLinkHelper.normalizeUrl(linkUrl) ?: return false else null
+      val doc = _uiState.value.document
+      var applied = false
+      var jumpCursor: Int? = null
+      val blocks = doc.blocks.map { block ->
+        if (block.id != blockId) return@map block
+        var newText = block.text
+        var adjustedSpans = block.spans
+        val (rawS, rawE) = RichSpanEngine.safeRange(start, end, newText.length)
+        val s: Int
+        val e: Int
+        if (rawS == rawE) {
+          val fallbackLabel = displayTextOverride?.takeIf { it.isNotBlank() }
+            ?: linkNoteId?.let { id -> _uiState.value.allNotesById[id]?.title?.takeIf { it.isNotBlank() } }
+            ?: safeUrl
+            ?: "Link"
+          val insertAt = rawS.coerceIn(0, newText.length)
+          val prefix = if (insertAt > 0 && !newText[insertAt - 1].isWhitespace()) " " else ""
+          val insertion = "$prefix$fallbackLabel"
+          val updatedText = newText.substring(0, insertAt) + insertion + newText.substring(insertAt)
+          adjustedSpans = RichSpanEngine.adjustSpansForTextChange(newText, updatedText, adjustedSpans)
+          newText = updatedText
+          s = (insertAt + prefix.length).coerceIn(0, newText.length)
+          e = (s + fallbackLabel.length).coerceIn(s, newText.length)
+          jumpCursor = e
+        } else {
+          s = rawS
+          e = rawE
+          jumpCursor = e
+        }
+        if (e <= s) return@map block
+        val nextSpans = RichSpanEngine.applyToRange(adjustedSpans, newText.length, s, e) { sp ->
+          sp.copy(linkNoteId = linkNoteId, linkUrl = safeUrl)
+        }
+        applied = true
+        block.copy(text = newText, spans = nextSpans)
       }
-      if (e <= s) return@map block
-      val existing = block.spans.firstOrNull { it.start == s && it.end == e } ?: RichSpanStyle(s, e)
-      val nextSpan = existing.copy(linkNoteId = linkNoteId, linkUrl = linkUrl)
-      val filtered = block.spans.filterNot { it.start == s && it.end == e }
-      block.copy(text = newText, spans = filtered + nextSpan)
+      if (applied) {
+        applyDocumentMutation(doc.copy(blocks = blocks), newFocusBlockId = blockId)
+        val cursor = jumpCursor
+        if (cursor != null) {
+          _uiState.update {
+            it.copy(
+              activeSelectionStart = cursor,
+              activeSelectionEnd = cursor,
+              lastNonCollapsedBlockId = null,
+              lastNonCollapsedStart = 0,
+              lastNonCollapsedEnd = 0,
+              pendingCursorJump = blockId to cursor,
+            )
+          }
+        }
+      }
+      applied
+    } catch (ex: Exception) {
+      Log.e("RichPageViewModel", "Failed to apply hyperlink on block=$blockId", ex)
+      false
     }
-    applyDocumentMutation(doc.copy(blocks = blocks), newFocusBlockId = blockId)
   }
 
   fun removeHyperlink(blockId: String, spanToRemove: RichSpanStyle) {
-    mutateBlock(blockId) { block ->
-      val updated = block.spans.mapNotNull { sp ->
-        if (sp == spanToRemove) {
-          val cleaned = sp.copy(linkNoteId = null, linkUrl = null)
-          if (
-            !cleaned.bold && !cleaned.italic && !cleaned.underline && !cleaned.strikethrough &&
-            cleaned.fontSizeSp == null && cleaned.fontStyle == null &&
-            cleaned.textColorHex == null && cleaned.highlightColorHex == null
-          ) null else cleaned
-        } else {
-          sp
-        }
+    try {
+      mutateBlock(blockId) { block ->
+        block.copy(spans = RichSpanEngine.removeHyperlink(block.spans, spanToRemove, block.text.length))
       }
-      block.copy(spans = updated)
-    }
-  }
-
-  private fun upsertSpan(blockId: String, updated: RichSpanStyle) {
-    mutateBlock(blockId) { block ->
-      val filtered = block.spans.filterNot { it.start == updated.start && it.end == updated.end }
-      block.copy(spans = filtered + updated)
+    } catch (ex: Exception) {
+      Log.e("RichPageViewModel", "Failed to remove hyperlink on block=$blockId", ex)
     }
   }
 
@@ -590,6 +729,62 @@ class RichPageViewModel(
         noteRepository.updateNoteLocked(created.id, true)
       }
       onCreated(created.id)
+    }
+  }
+
+  fun convertBlockToSubPage(
+    blockId: String,
+    onDone: (createdNoteId: String, title: String) -> Unit,
+    onError: (String) -> Unit = {},
+  ) {
+    val state = _uiState.value
+    val sourceBlock = state.document.blocks.firstOrNull { it.id == blockId } ?: return
+    val cleanTitle = sourceBlock.text.trim().ifBlank { "Untitled Page" }
+    val starter = RichPageJsonHelper.encode(RichPageJsonHelper.starterDocument(cleanTitle))
+    viewModelScope.launch {
+      try {
+        val created = noteRepository.createNote(
+          title = cleanTitle,
+          template = PaperTemplate.BLANK,
+          categoryId = state.categoryId,
+          coverColor = state.coverColor,
+          noteType = NoteType.RICH_PAGE,
+          parentNoteId = noteId,
+          initialRichPageJson = starter,
+        )
+        if (state.isLocked) {
+          noteRepository.updateNoteLocked(created.id, true)
+        }
+        val linkLabel = "📄 $cleanTitle"
+        val linkSpan = RichSpanStyle(
+          start = 0,
+          end = linkLabel.length,
+          bold = true,
+          linkNoteId = created.id,
+        )
+        mutateBlock(blockId, recordUndo = true) { current ->
+          current.copy(
+            type = RichBlockType.TEXT,
+            text = linkLabel,
+            spans = listOf(linkSpan),
+          )
+        }
+        _uiState.update {
+          it.copy(
+            activeSelectionStart = linkLabel.length,
+            activeSelectionEnd = linkLabel.length,
+            lastNonCollapsedBlockId = null,
+            lastNonCollapsedStart = 0,
+            lastNonCollapsedEnd = 0,
+            pendingCursorJump = blockId to linkLabel.length,
+          )
+        }
+        flushSaveImmediately()
+        onDone(created.id, cleanTitle)
+      } catch (ex: Exception) {
+        Log.e("RichPageViewModel", "Failed to convert block=$blockId to sub-page", ex)
+        onError("Could not create sub-page. Please try again.")
+      }
     }
   }
 

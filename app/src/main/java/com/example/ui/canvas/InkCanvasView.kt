@@ -95,10 +95,15 @@ fun InkCanvasView(
   onRulerChange: (RulerState) -> Unit = {},
   onCloseRuler: () -> Unit = {},
   isLassoMode: Boolean = false,
+  selectionMode: SelectionMode = SelectionMode.FREEHAND,
+  isTapMultiSelect: Boolean = false,
   lassoSelection: LassoSelectionState = LassoSelectionState(),
   onLassoLoopComplete: (List<Offset>) -> Unit = {},
+  onRectSelectComplete: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+  onTapSelect: (Offset, Boolean) -> Unit = { _, _ -> },
   onMoveLassoSelection: (Float, Float, Boolean) -> Unit = { _, _, _ -> },
   onResizeLassoSelection: (Float, Boolean) -> Unit = { _, _ -> },
+  onRotateLassoSelection: (Float, Boolean) -> Unit = { _, _ -> },
   onDuplicateLassoSelection: () -> Unit = {},
   onRecolorLassoSelection: (String) -> Unit = {},
   onDeleteLassoSelection: () -> Unit = {},
@@ -154,7 +159,10 @@ fun InkCanvasView(
     CanvasStrokeRenderer.create(textureStore)
   }
 
-  var pendingStrokes by remember { mutableStateOf<List<Stroke>>(emptyList()) }
+  // Pair each pending wet stroke with the `strokes` list reference active when it finished.
+  // When StrokeStabilizer returns a NEW Stroke instance, object identity (`===`) won't match,
+  // so dropping entries once `strokes` advances ensures the raw stroke never ghosts over the smoothed stroke.
+  var pendingStrokes by remember { mutableStateOf<List<Pair<Stroke, List<Stroke>>>>(emptyList()) }
 
   SideEffect {
     if (pendingStrokes.isNotEmpty()) {
@@ -162,17 +170,21 @@ fun InkCanvasView(
         if (strokes.isEmpty()) {
           emptyList()
         } else {
-          pendingStrokes.filter { pending -> strokes.none { it === pending } }
+          pendingStrokes.filter { (pending, baseRef) ->
+            baseRef === strokes && strokes.none { it === pending }
+          }
         }
     }
   }
 
+  val pendingOnlyStrokes = remember(pendingStrokes) { pendingStrokes.map { it.first } }
+
   val strokesToDraw =
-    remember(strokes, pendingStrokes) {
-      if (pendingStrokes.isEmpty()) {
+    remember(strokes, pendingOnlyStrokes) {
+      if (pendingOnlyStrokes.isEmpty()) {
         strokes
       } else {
-        strokes + pendingStrokes.filter { pending -> strokes.none { it === pending } }
+        strokes + pendingOnlyStrokes.filter { pending -> strokes.none { it === pending } }
       }
     }
 
@@ -215,11 +227,11 @@ fun InkCanvasView(
   val bottomToTopLayers = remember(layers) { layers.asReversed() }
 
   // Group strokes by layerId (fallback to default ink layer for legacy notes)
-  val strokesByLayer = remember(strokesToDraw, strokeLayerIds, activeLayerId) {
+  val strokesByLayer = remember(strokesToDraw, strokeLayerIds, activeLayerId, pendingOnlyStrokes) {
     val map = HashMap<String, MutableList<Stroke>>()
     strokesToDraw.fastForEach { stroke ->
       val lid = strokeLayerIds[stroke]
-        ?: if (pendingStrokes.any { it === stroke } && activeLayer?.kind == CanvasLayerKind.INK) activeLayerId
+        ?: if (pendingOnlyStrokes.any { it === stroke } && activeLayer?.kind == CanvasLayerKind.INK) activeLayerId
         else CanvasLayerMeta.DEFAULT_INK_LAYER_ID
       map.getOrPut(lid) { mutableListOf() }.add(stroke)
     }
@@ -479,9 +491,14 @@ fun InkCanvasView(
         isLassoMode -> {
           LassoSelectionOverlay(
             selection = lassoSelection,
+            selectionMode = selectionMode,
+            isTapMultiSelect = isTapMultiSelect,
             onLassoLoopComplete = onLassoLoopComplete,
+            onRectSelectComplete = onRectSelectComplete,
+            onTapSelect = onTapSelect,
             onMoveSelection = onMoveLassoSelection,
             onResizeSelection = onResizeLassoSelection,
+            onRotateSelection = onRotateLassoSelection,
             onDuplicateSelection = onDuplicateLassoSelection,
             onRecolorSelection = onRecolorLassoSelection,
             onDeleteSelection = onDeleteLassoSelection,
@@ -540,7 +557,7 @@ fun InkCanvasView(
               ruler = rulerState,
               currentBrush = currentBrush,
               onStrokeFinished = { stroke ->
-                pendingStrokes = pendingStrokes + stroke
+                pendingStrokes = pendingStrokes + (stroke to strokes)
                 currentOnStrokesFinished(listOf(stroke))
               },
             )
@@ -552,7 +569,7 @@ fun InkCanvasView(
                 nextBrush = { currentOnGetNextBrush() },
                 textureBitmapStore = textureStore,
                 onStrokesFinished = { finished ->
-                  pendingStrokes = pendingStrokes + finished
+                  pendingStrokes = pendingStrokes + finished.map { it to strokes }
                   currentOnStrokesFinished(finished)
                 },
               )

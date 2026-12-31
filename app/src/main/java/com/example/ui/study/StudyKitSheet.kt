@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Summarize
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -90,16 +91,19 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.data.local.AiConfigStorage
 import com.example.data.media.NoteImageHelper
+import com.example.data.media.ShareableContent
 import com.example.data.model.AppLanguage
 import com.example.data.model.NoteType
 import com.example.data.model.PaperTemplate
 import com.example.data.model.RichBlock
 import com.example.data.model.RichBlockType
+import com.example.data.model.RichMcqData
 import com.example.data.model.RichPageDocument
 import com.example.data.model.RichPageJsonHelper
 import com.example.data.remote.GeminiApiClient
 import com.example.data.remote.GeminiResult
 import com.example.data.repository.NoteRepository
+import com.example.ui.components.ShareExportSheet
 import com.example.ui.theme.LocalNoteAiVisuals
 import java.io.File
 import java.util.UUID
@@ -182,6 +186,7 @@ fun StudyKitSheet(
   var flashcardIndex by remember { mutableIntStateOf(0) }
   var isFlashcardFlipped by remember { mutableStateOf(false) }
   var solverResult by remember { mutableStateOf("") }
+  var showShareSheet by remember { mutableStateOf(false) }
 
   // Camera capture target
   var pendingPhotoTarget by remember { mutableStateOf<StudyToolKind?>(null) }
@@ -595,6 +600,26 @@ fun StudyKitSheet(
             overflow = TextOverflow.Ellipsis,
           )
         }
+        val canShareCurrentTool = when (activeTool) {
+          StudyToolKind.AUTO_QUIZ -> quizItems.isNotEmpty()
+          StudyToolKind.SMART_SUMMARY -> summaryResult.isNotBlank()
+          StudyToolKind.HANDWRITTEN_SCAN -> scannedMarkdown.isNotBlank()
+          StudyToolKind.FLASHCARDS -> flashcards.isNotEmpty()
+          StudyToolKind.PHOTO_SOLVER -> solverResult.isNotBlank()
+          StudyToolKind.HUB -> false
+        }
+        if (canShareCurrentTool) {
+          IconButton(
+            onClick = { showShareSheet = true },
+            modifier = Modifier.testTag("study_kit_share_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Share,
+              contentDescription = "Share & Export",
+              tint = if (visuals.isDark) Color(0xFF67E8F9) else MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
         IconButton(
           onClick = onDismiss,
           modifier = Modifier.testTag("study_kit_close_button"),
@@ -990,12 +1015,26 @@ fun StudyKitSheet(
                     }
                   }
                 }
-                OutlinedButton(
-                  onClick = { runAutoQuiz() },
-                  shape = RoundedCornerShape(14.dp),
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                  Text("Regenerate Quiz")
+                  OutlinedButton(
+                    onClick = { runAutoQuiz() },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                  ) {
+                    Text("Regenerate")
+                  }
+                  Button(
+                    onClick = { showShareSheet = true },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("quiz_share_export_button"),
+                  ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share / Export")
+                  }
                 }
               } else {
                 Button(
@@ -1189,6 +1228,60 @@ fun StudyKitSheet(
           }
         }
       }
+    }
+  }
+
+  if (showShareSheet) {
+    val shareContent = when (activeTool) {
+      StudyToolKind.AUTO_QUIZ -> ShareableContent.StudyKitQuizContent(
+        displayTitle = if (noteTitle.isNotBlank()) "$noteTitle — Quiz" else "Study Kit Quiz",
+        subtitle = "NoteAI Assistant • ${quizItems.size} MCQs",
+        mcqs = quizItems.map { q ->
+          RichMcqData(
+            question = q.question,
+            options = q.options,
+            correctIndex = q.correctIndex,
+            explanation = q.explanation,
+          )
+        },
+        isLocked = isLockedContext,
+      )
+      StudyToolKind.SMART_SUMMARY -> ShareableContent.StudyKitQuizContent(
+        displayTitle = if (noteTitle.isNotBlank()) "$noteTitle — Summary" else "Smart Summary",
+        subtitle = "NoteAI Assistant • ${summaryLength.label} Summary",
+        markdownContent = summaryResult,
+        isLocked = isLockedContext,
+      )
+      StudyToolKind.HANDWRITTEN_SCAN -> ShareableContent.StudyKitQuizContent(
+        displayTitle = if (noteTitle.isNotBlank()) "$noteTitle — Scan" else "Handwritten Scan",
+        subtitle = "NoteAI Assistant • OCR Notes",
+        markdownContent = scannedMarkdown,
+        isLocked = isLockedContext,
+      )
+      StudyToolKind.FLASHCARDS -> ShareableContent.StudyKitQuizContent(
+        displayTitle = if (noteTitle.isNotBlank()) "$noteTitle — Flashcards" else "Flashcards",
+        subtitle = "NoteAI Assistant • ${flashcards.size} cards",
+        markdownContent = flashcards.mapIndexed { idx, fc ->
+          "${idx + 1}. Q: ${fc.front}\n   A: ${fc.back}"
+        }.joinToString("\n\n"),
+        isLocked = isLockedContext,
+      )
+      StudyToolKind.PHOTO_SOLVER -> ShareableContent.StudyKitQuizContent(
+        displayTitle = if (noteTitle.isNotBlank()) "$noteTitle — Solution" else "Photo Solver Solution",
+        subtitle = "NoteAI Assistant • Step-by-Step",
+        markdownContent = solverResult,
+        isLocked = isLockedContext,
+      )
+      StudyToolKind.HUB -> null
+    }
+    if (shareContent != null) {
+      ShareExportSheet(
+        content = shareContent,
+        onDismiss = { showShareSheet = false },
+        onShowMessage = onShowMessage,
+      )
+    } else {
+      showShareSheet = false
     }
   }
 }

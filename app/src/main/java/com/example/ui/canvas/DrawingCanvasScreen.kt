@@ -104,12 +104,14 @@ import com.example.data.media.NoteExportHelper
 import com.example.data.media.NoteImageHelper
 import com.example.data.media.NoteVideoHelper
 import com.example.data.media.PdfDocumentHelper
+import com.example.data.media.ShareableContent
 import com.example.data.model.PaperTemplate
 import com.example.data.model.SyncStatus
 import com.example.data.reminders.ReminderScheduler
 import com.example.ui.components.NoteAiAmbientBackground
 import com.example.ui.components.NoteMetadataSheet
 import com.example.ui.components.ReminderPickerDialog
+import com.example.ui.components.ShareExportSheet
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.LocalNoteAiVisuals
 import com.example.ui.theme.SageSynced
@@ -168,6 +170,7 @@ fun DrawingCanvasScreen(
   var showPdfExportDialog by remember { mutableStateOf(false) }
   var showReminderDialog by remember { mutableStateOf(false) }
   var showStudyKitSheet by remember { mutableStateOf(false) }
+  var showShareSheet by remember { mutableStateOf(false) }
   var pendingExportOptions by remember { mutableStateOf(Triple(false, true, false)) }
   var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
@@ -321,10 +324,15 @@ fun DrawingCanvasScreen(
         onRulerChange = viewModel::updateRulerState,
         onCloseRuler = viewModel::closeRuler,
         isLassoMode = uiState.isLassoMode && uiState.isEditing,
+        selectionMode = uiState.selectionMode,
+        isTapMultiSelect = uiState.isTapMultiSelect,
         lassoSelection = uiState.lassoSelection,
         onLassoLoopComplete = viewModel::performLassoSelection,
+        onRectSelectComplete = viewModel::performRectSelection,
+        onTapSelect = viewModel::performTapSelection,
         onMoveLassoSelection = viewModel::moveLassoSelection,
         onResizeLassoSelection = viewModel::resizeLassoSelection,
+        onRotateLassoSelection = viewModel::rotateLassoSelection,
         onDuplicateLassoSelection = viewModel::duplicateLassoSelection,
         onRecolorLassoSelection = viewModel::recolorLassoSelection,
         onDeleteLassoSelection = viewModel::deleteLassoSelection,
@@ -610,6 +618,23 @@ fun DrawingCanvasScreen(
             }
           }
 
+          // Top Bar Unified Share & Export Entry Point
+          IconButton(
+            onClick = { showShareSheet = true },
+            colors = IconButtonDefaults.iconButtonColors(
+              contentColor = topBarIconColor,
+              disabledContentColor = topBarIconDisabledColor,
+            ),
+            modifier = Modifier.testTag("canvas_share_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Outlined.Share,
+              contentDescription = "Share & Export",
+              tint = topBarIconColor,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+
           // Top Bar AI Sparkle Entry Point
           IconButton(
             onClick = viewModel::openAiSheet,
@@ -742,6 +767,21 @@ fun DrawingCanvasScreen(
                   }
                 },
                 modifier = Modifier.testTag("note_reminder_menu_item"),
+              )
+              DropdownMenuItem(
+                text = { Text("Share & Export") },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Outlined.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                onClick = {
+                  showOverflowMenu = false
+                  showShareSheet = true
+                },
+                modifier = Modifier.testTag("share_export_menu_item"),
               )
               DropdownMenuItem(
                 text = { Text("Export Clean PDF") },
@@ -1117,6 +1157,8 @@ fun DrawingCanvasScreen(
         }
         NoteTextChecklistPanel(
           bodyText = uiState.bodyText,
+          bodySpans = uiState.bodySpans,
+          bodyTextAlign = uiState.bodyTextAlign,
           checklist = uiState.checklist,
           autoMoveCompleted = uiState.autoMoveCompleted,
           isEditing = uiState.isEditing,
@@ -1149,6 +1191,7 @@ fun DrawingCanvasScreen(
           onDeleteAudio = viewModel::deleteAudioClip,
           onClearAudioError = viewModel::clearAudioError,
           onBodyTextChange = viewModel::updateBodyText,
+          onBodyRichChange = viewModel::updateBodyRichFormatting,
           onToggleChecklistItem = viewModel::toggleChecklistItem,
           onAddChecklistItem = viewModel::addChecklistItem,
           onRemoveChecklistItem = viewModel::removeChecklistItem,
@@ -1160,7 +1203,21 @@ fun DrawingCanvasScreen(
               scope.launch { snackbarHostState.showSnackbar(msg) }
             }
           },
-          onJumpToNote = onNavigateToNote,
+          onJumpToNote = { targetId ->
+            val target = metadataBundle.allNotes.firstOrNull { it.id == targetId }
+            when {
+              target == null || target.isTrashed -> {
+                scope.launch { snackbarHostState.showSnackbar("Linked note was moved or deleted.") }
+              }
+              target.isLocked && !uiState.isLocked -> {
+                scope.launch { snackbarHostState.showSnackbar("This note is protected in Secret Vault.") }
+              }
+              else -> {
+                runCatching { onNavigateToNote(targetId) }
+                  .onFailure { scope.launch { snackbarHostState.showSnackbar("Could not open linked note.") } }
+              }
+            }
+          },
           onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
           modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
         )
@@ -1329,8 +1386,7 @@ fun DrawingCanvasScreen(
         onRemovePreset = viewModel::removePenPreset,
         modifier =
           Modifier
-            .align(Alignment.CenterStart)
-            .padding(start = 6.dp),
+            .align(Alignment.CenterStart),
       )
     }
 
@@ -1464,6 +1520,8 @@ fun DrawingCanvasScreen(
         shapeFilled = uiState.shapeFilled,
         isRulerActive = uiState.isRulerActive,
         isLassoMode = uiState.isLassoMode,
+        selectionMode = uiState.selectionMode,
+        isTapMultiSelect = uiState.isTapMultiSelect,
         isPointerMode = uiState.isPointerMode,
         laserColorHex = uiState.laserColorHex,
         layerCount = uiState.layers.size,
@@ -1489,6 +1547,8 @@ fun DrawingCanvasScreen(
         onToggleShapeFilled = viewModel::toggleShapeFilled,
         onToggleRuler = viewModel::toggleRuler,
         onToggleLassoMode = viewModel::toggleLassoMode,
+        onSelectSelectionMode = viewModel::selectSelectionMode,
+        onToggleTapMultiSelect = viewModel::toggleTapMultiSelect,
         onOpenTablePicker = viewModel::openTablePicker,
         onOpenVideoPicker = {
           canvasVideoPickerLauncher.launch(
@@ -1828,6 +1888,67 @@ fun DrawingCanvasScreen(
           }
         }
       },
+    )
+  }
+
+  if (showShareSheet) {
+    val activeNote = metadataBundle.note
+    val isSectionLocked = activeNote?.categoryId?.let { cid ->
+      metadataBundle.allCategories.any { it.id == cid && it.isLocked }
+    } ?: false
+    val isProtected = uiState.isLocked || activeNote?.isLocked == true || isSectionLocked
+    val tags = activeNote?.tags?.map { it.name }.orEmpty()
+    val updatedAt = activeNote?.updatedAt ?: System.currentTimeMillis()
+    val coverColor = activeNote?.coverColor ?: "#1D3557"
+    val (cw, ch) = viewModel.exportCanvasSizePx
+
+    val shareContent =
+      if (uiState.isTextMode) {
+        ShareableContent.SimpleNoteContent(
+          noteId = uiState.noteId,
+          displayTitle = uiState.title.ifBlank { "Untitled Note" },
+          bodyText = uiState.bodyText,
+          bodySpans = uiState.bodySpans,
+          bodyTextAlign = uiState.bodyTextAlign,
+          checklist = uiState.checklist,
+          ocrText = activeNote?.ocrText.orEmpty(),
+          audioTranscripts = noteAudioClips.mapNotNull { it.transcript.takeIf { t -> t.isNotBlank() } },
+          imagePaths = uiState.imagePaths,
+          tags = tags,
+          updatedAt = updatedAt,
+          coverColor = coverColor,
+          isLocked = isProtected,
+        )
+      } else {
+        ShareableContent.InkCanvasContent(
+          noteId = uiState.noteId,
+          displayTitle = uiState.title.ifBlank { "Canvas Note" },
+          template = uiState.template,
+          pdfFilePath = uiState.pdfFilePath,
+          pageIndex = uiState.currentPageIndex,
+          totalPageCount = uiState.totalPageCount,
+          strokes = uiState.strokes,
+          tapes = pageTapes,
+          textBoxes = uiState.textBoxes,
+          images = uiState.canvasImages,
+          shapes = uiState.shapes,
+          tables = uiState.tables,
+          bodyText = uiState.bodyText,
+          checklist = uiState.checklist,
+          tags = tags,
+          updatedAt = updatedAt,
+          isLocked = isProtected,
+          canvasWidthPx = cw,
+          canvasHeightPx = ch,
+          textureStore = viewModel.exportTextureStore,
+          pdfPageBitmap = uiState.pdfPageBitmap,
+        )
+      }
+
+    ShareExportSheet(
+      content = shareContent,
+      onDismiss = { showShareSheet = false },
+      onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
     )
   }
 

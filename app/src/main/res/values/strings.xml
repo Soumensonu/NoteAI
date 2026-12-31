@@ -91,6 +91,8 @@
     <string name="canvas_eraser_active">Eraser active — drag across strokes to remove</string>
     <string name="canvas_tool_eraser">Eraser</string>
     <string name="canvas_brush_size">Stroke size</string>
+    <string name="canvas_stroke_stabilization">Stroke Stabilization</string>
+    <string name="canvas_stroke_stabilization_hint" formatted="false">Smooths shaky hand movements (0% = raw, 100% = ultra-smooth)</string>
     <string name="canvas_custom_color_title">Save Favorite Color</string>
     <string name="canvas_stroke_count">%1$d strokes</string>
     <string name="canvas_empty_hint">Write or sketch anywhere on the page</string>

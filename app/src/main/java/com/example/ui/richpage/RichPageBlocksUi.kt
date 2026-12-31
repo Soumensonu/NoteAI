@@ -89,8 +89,10 @@ import com.example.data.model.RichBlockType
 import com.example.data.model.RichMcqData
 import com.example.data.model.RichPageDocument
 import com.example.data.model.RichPageJsonHelper
+import com.example.data.model.RichSpanEngine
 import com.example.data.model.RichSpanStyle
 import com.example.data.model.RichTableData
+import com.example.data.model.toComposeTextAlign
 import com.example.data.model.toFontFamily
 import java.io.File
 
@@ -114,7 +116,7 @@ fun RichBlockRow(
   palette: RichPagePalette,
   onFocus: () -> Unit,
   onSelectionChange: (start: Int, end: Int) -> Unit,
-  onTextChange: (String) -> Unit,
+  onTextChange: (text: String, selStart: Int, selEnd: Int) -> Unit,
   onToggleChecked: () -> Unit,
   onToggleExpanded: () -> Unit,
   onUpdateTable: (RichTableData) -> Unit,
@@ -127,6 +129,8 @@ fun RichBlockRow(
   onJumpToBlockId: (String) -> Unit,
   onPlayVideo: (RichBlock) -> Unit,
   onOpenPdf: (RichBlock) -> Unit,
+  pendingCursorJump: Int? = null,
+  onConsumeCursorJump: () -> Unit = {},
 ) {
   val accentColor = remember(block.accentColorHex, palette.isDark) {
     RichPageJsonHelper.parseHexColorSafe(block.accentColorHex).takeIf { it != Color.Unspecified }
@@ -218,7 +222,14 @@ fun RichBlockRow(
               palette = palette,
               accentColor = accentColor,
               onFocus = onFocus,
-              onSelectionChange = onSelectionChange,
+              onSelectionChange = { s, e ->
+                onSelectionChange(s, e)
+                if (isEditing && s == e) {
+                  activeLinkStripSpan = RichSpanEngine.findLinkSpanAt(block.spans, block.text.length, s)
+                } else if (isEditing) {
+                  activeLinkStripSpan = null
+                }
+              },
               onTextChange = onTextChange,
               onToggleChecked = onToggleChecked,
               onToggleExpanded = onToggleExpanded,
@@ -228,6 +239,8 @@ fun RichBlockRow(
               onClickUrlLink = { url, span ->
                 if (isEditing) activeLinkStripSpan = span else onClickUrlLink(url)
               },
+              pendingCursorJump = pendingCursorJump,
+              onConsumeCursorJump = onConsumeCursorJump,
             )
           }
         }
@@ -251,7 +264,7 @@ fun RichBlockRow(
 
     // Edit Mode floating strip for tapping a Wikipedia-style hyperlink
     val activeSpan = activeLinkStripSpan
-    if (isEditing && activeSpan != null) {
+    if (isEditing && isFocused && activeSpan != null && activeSpan.hasLink) {
       Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (palette.isDark) Color(0xFF0F182D) else Color(0xFFE0F2FE),
@@ -266,8 +279,10 @@ fun RichBlockRow(
           TextButton(
             onClick = {
               activeLinkStripSpan = null
-              if (!activeSpan.linkNoteId.isNullOrBlank()) onClickNoteLink(activeSpan.linkNoteId)
-              else if (!activeSpan.linkUrl.isNullOrBlank()) onClickUrlLink(activeSpan.linkUrl)
+              runCatching {
+                if (!activeSpan.linkNoteId.isNullOrBlank()) onClickNoteLink(activeSpan.linkNoteId)
+                else if (!activeSpan.linkUrl.isNullOrBlank()) onClickUrlLink(activeSpan.linkUrl)
+              }
             },
           ) {
             Icon(Icons.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -310,25 +325,28 @@ private fun RichTextualBlock(
   accentColor: Color,
   onFocus: () -> Unit,
   onSelectionChange: (Int, Int) -> Unit,
-  onTextChange: (String) -> Unit,
+  onTextChange: (String, Int, Int) -> Unit,
   onToggleChecked: () -> Unit,
   onToggleExpanded: () -> Unit,
   onClickNoteLink: (String, RichSpanStyle) -> Unit,
   onClickUrlLink: (String, RichSpanStyle) -> Unit,
+  pendingCursorJump: Int? = null,
+  onConsumeCursorJump: () -> Unit = {},
 ) {
+  val composeAlign = block.textAlign.toComposeTextAlign()
   val textStyle = when (block.type) {
     RichBlockType.H1, RichBlockType.TOGGLE_H1 ->
-      TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 32.sp)
+      TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 32.sp, textAlign = composeAlign)
     RichBlockType.H2, RichBlockType.TOGGLE_H2 ->
-      TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 28.sp)
+      TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 28.sp, textAlign = composeAlign)
     RichBlockType.H3, RichBlockType.TOGGLE_H3 ->
-      TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 25.sp)
+      TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 25.sp, textAlign = composeAlign)
     RichBlockType.H4 ->
-      TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 22.sp)
+      TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 22.sp, textAlign = composeAlign)
     RichBlockType.CODE ->
-      TextStyle(fontSize = 13.5.sp, fontFamily = FontFamily.Monospace, color = if (palette.isDark) Color(0xFFA5F3FC) else Color(0xFF0F172A), lineHeight = 20.sp)
+      TextStyle(fontSize = 13.5.sp, fontFamily = FontFamily.Monospace, color = if (palette.isDark) Color(0xFFA5F3FC) else Color(0xFF0F172A), lineHeight = 20.sp, textAlign = composeAlign)
     RichBlockType.QUOTE ->
-      TextStyle(fontSize = 15.5.sp, fontStyle = FontStyle.Italic, color = palette.textSecondary, fontFamily = defaultFontFamily, lineHeight = 22.sp)
+      TextStyle(fontSize = 15.5.sp, fontStyle = FontStyle.Italic, color = palette.textSecondary, fontFamily = defaultFontFamily, lineHeight = 22.sp, textAlign = composeAlign)
     RichBlockType.TODO ->
       TextStyle(
         fontSize = 15.5.sp,
@@ -336,9 +354,10 @@ private fun RichTextualBlock(
         color = if (block.isChecked) palette.textSecondary else palette.textPrimary,
         textDecoration = if (block.isChecked) TextDecoration.LineThrough else TextDecoration.None,
         lineHeight = 22.sp,
+        textAlign = composeAlign,
       )
     else ->
-      TextStyle(fontSize = 15.5.sp, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 23.sp)
+      TextStyle(fontSize = 15.5.sp, color = palette.textPrimary, fontFamily = defaultFontFamily, lineHeight = 23.sp, textAlign = composeAlign)
   }
 
   val placeholder = when (block.type) {
@@ -429,25 +448,49 @@ private fun RichTextualBlock(
 
     if (isEditing) {
       var tfv by remember(block.id) { mutableStateOf(TextFieldValue(block.text, TextRange(block.text.length))) }
-      LaunchedEffect(block.text) {
+      LaunchedEffect(block.text, pendingCursorJump) {
+        val jump = pendingCursorJump
         if (tfv.text != block.text) {
-          tfv = tfv.copy(text = block.text, selection = TextRange(tfv.selection.start.coerceIn(0, block.text.length), tfv.selection.end.coerceIn(0, block.text.length)))
+          val targetCursor = jump?.coerceIn(0, block.text.length)
+          val selection =
+            if (targetCursor != null) {
+              TextRange(targetCursor, targetCursor)
+            } else {
+              val (s, e) = RichSpanEngine.safeRange(tfv.selection.start, tfv.selection.end, block.text.length)
+              TextRange(s, e)
+            }
+          tfv = tfv.copy(text = block.text, selection = selection)
+          if (jump != null) onConsumeCursorJump()
+        } else if (jump != null) {
+          val safe = jump.coerceIn(0, tfv.text.length)
+          tfv = tfv.copy(selection = TextRange(safe, safe))
+          onConsumeCursorJump()
         }
       }
       val styledAnnotation = remember(block.text, block.spans, palette.linkColor) {
         RichPageJsonHelper.buildAnnotatedText(block.text, block.spans, palette.linkColor)
       }
       val visualTransform = remember(styledAnnotation) {
-        VisualTransformation { _ -> TransformedText(styledAnnotation, OffsetMapping.Identity) }
+        VisualTransformation { original ->
+          if (styledAnnotation.text == original.text) {
+            TransformedText(styledAnnotation, OffsetMapping.Identity)
+          } else {
+            TransformedText(original, OffsetMapping.Identity)
+          }
+        }
       }
 
       BasicTextField(
         value = tfv,
         onValueChange = { next ->
           val textChanged = next.text != tfv.text
+          val (s, e) = RichSpanEngine.safeRange(next.selection.start, next.selection.end, next.text.length)
           tfv = next
-          onSelectionChange(next.selection.start, next.selection.end)
-          if (textChanged) onTextChange(next.text)
+          if (textChanged) {
+            onTextChange(next.text, s, e)
+          } else {
+            onSelectionChange(s, e)
+          }
         },
         textStyle = textStyle,
         cursorBrush = SolidColor(accentColor),
@@ -457,11 +500,12 @@ private fun RichTextualBlock(
           .onFocusChanged { if (it.isFocused) onFocus() }
           .padding(vertical = 4.dp),
         decorationBox = { inner ->
-          Box {
+          Box(modifier = Modifier.fillMaxWidth()) {
             if (tfv.text.isEmpty()) {
               Text(
                 text = placeholder,
                 style = textStyle.copy(color = palette.textSecondary.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth(),
               )
             }
             inner()
@@ -477,17 +521,30 @@ private fun RichTextualBlock(
         text = annotated,
         style = textStyle,
         modifier = Modifier.weight(1f).padding(vertical = 4.dp),
-        onClick = { offset ->
-          val noteAnn = annotated.getStringAnnotations(RichPageJsonHelper.LINK_TAG_NOTE, offset, offset).firstOrNull()
-          if (noteAnn != null) {
-            val sp = block.spans.firstOrNull { it.linkNoteId == noteAnn.item && offset in it.start..it.end }
-            if (sp != null) onClickNoteLink(noteAnn.item, sp)
-            return@ClickableText
-          }
-          val urlAnn = annotated.getStringAnnotations(RichPageJsonHelper.LINK_TAG_URL, offset, offset).firstOrNull()
-          if (urlAnn != null) {
-            val sp = block.spans.firstOrNull { it.linkUrl == urlAnn.item && offset in it.start..it.end }
-            if (sp != null) onClickUrlLink(urlAnn.item, sp)
+        onClick = { rawOffset ->
+          runCatching {
+            val safeOffset = rawOffset.coerceIn(0, annotated.length)
+            val sp = RichSpanEngine.findLinkSpanAt(block.spans, block.text.length, safeOffset)
+            if (sp != null) {
+              if (!sp.linkNoteId.isNullOrBlank()) {
+                onClickNoteLink(sp.linkNoteId, sp)
+                return@ClickableText
+              } else if (!sp.linkUrl.isNullOrBlank()) {
+                onClickUrlLink(sp.linkUrl, sp)
+                return@ClickableText
+              }
+            }
+            val noteAnn = annotated.getStringAnnotations(RichPageJsonHelper.LINK_TAG_NOTE, safeOffset, safeOffset).firstOrNull()
+            if (noteAnn != null) {
+              val fallback = RichSpanStyle(start = noteAnn.start, end = noteAnn.end, linkNoteId = noteAnn.item)
+              onClickNoteLink(noteAnn.item, fallback)
+              return@ClickableText
+            }
+            val urlAnn = annotated.getStringAnnotations(RichPageJsonHelper.LINK_TAG_URL, safeOffset, safeOffset).firstOrNull()
+            if (urlAnn != null) {
+              val fallback = RichSpanStyle(start = urlAnn.start, end = urlAnn.end, linkUrl = urlAnn.item)
+              onClickUrlLink(urlAnn.item, fallback)
+            }
           }
         },
       )

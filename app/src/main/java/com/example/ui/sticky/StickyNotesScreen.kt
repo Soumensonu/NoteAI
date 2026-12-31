@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckBox
@@ -84,6 +85,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.media.ShareableContent
 import com.example.data.model.ChecklistItem
 import com.example.data.model.NoteContentJsonHelper
 import com.example.data.model.StickyNoteColor
@@ -91,6 +93,7 @@ import com.example.data.model.StickyNoteItem
 import com.example.ui.components.GlassSurfaceCard
 import com.example.ui.components.NoteAiAmbientBackground
 import com.example.ui.components.ReminderPickerDialog
+import com.example.ui.components.ShareExportSheet
 import com.example.ui.theme.LocalNoteAiVisuals
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -637,6 +640,7 @@ fun StickyNoteEditorDialog(
     mutableStateOf(NoteContentJsonHelper.parseChecklist(item.checklistJson))
   }
   var newCheckText by remember { mutableStateOf("") }
+  var showShareSheet by remember { mutableStateOf(false) }
 
   val visuals = LocalNoteAiVisuals.current
   AlertDialog(
@@ -654,6 +658,16 @@ fun StickyNoteEditorDialog(
           style = MaterialTheme.typography.headlineSmall,
         )
         Row {
+          IconButton(
+            onClick = { showShareSheet = true },
+            modifier = Modifier.testTag("sticky_editor_share_button"),
+          ) {
+            Icon(
+              Icons.Outlined.Share,
+              contentDescription = "Share & Export",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
           IconButton(onClick = onLockHide) {
             Icon(
               Icons.Outlined.Lock,
@@ -836,6 +850,22 @@ fun StickyNoteEditorDialog(
       TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
     },
   )
+
+  if (showShareSheet) {
+    val draftSticky = item.copy(
+      title = title,
+      content = content,
+      color = selectedColor,
+      checklistJson = NoteContentJsonHelper.encodeChecklist(checklist),
+    )
+    ShareExportSheet(
+      content = ShareableContent.StickyNoteContent(
+        item = draftSticky,
+        checklist = checklist,
+      ),
+      onDismiss = { showShareSheet = false },
+    )
+  }
 }
 
 @Composable

@@ -50,6 +50,10 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.FormatAlignJustify
+import androidx.compose.material.icons.outlined.FormatAlignLeft
+import androidx.compose.material.icons.outlined.FormatAlignRight
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatColorText
 import androidx.compose.material.icons.outlined.FormatItalic
@@ -110,18 +114,23 @@ import com.example.data.media.AudioRecorderHelper
 import com.example.data.media.NoteImageHelper
 import com.example.data.media.NoteVideoHelper
 import com.example.data.media.PdfDocumentHelper
+import com.example.data.media.ShareableContent
 import com.example.data.model.CanvasVideoItem
 import com.example.data.model.RichBlock
 import com.example.data.model.RichBlockType
 import com.example.data.model.RichCoverBannerPresets
 import com.example.data.model.RichHighlightPresets
+import com.example.data.model.RichLinkHelper
 import com.example.data.model.RichPageFontStyle
 import com.example.data.model.RichPageJsonHelper
 import com.example.data.model.RichPageTheme
+import com.example.data.model.RichSpanEngine
 import com.example.data.model.RichSpanStyle
+import com.example.data.model.RichTextAlign
 import com.example.data.model.RichTextColorPresets
 import com.example.data.model.toFontFamily
 import com.example.ui.canvas.CanvasVideoPlayerDialog
+import com.example.ui.components.ShareExportSheet
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
@@ -145,8 +154,10 @@ fun RichPageEditorScreen(
   var showAppearanceSheet by remember { mutableStateOf(false) }
   var showHyperlinkDialog by remember { mutableStateOf(false) }
   var editingLinkSpan by remember { mutableStateOf<RichSpanStyle?>(null) }
+  var linkSnapshot by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
   var activeActionBlock by remember { mutableStateOf<RichBlock?>(null) }
   var showAiSheet by remember { mutableStateOf(false) }
+  var showShareSheet by remember { mutableStateOf(false) }
   var showCreateSubPage by remember { mutableStateOf(false) }
   var showDeleteDialog by remember { mutableStateOf(false) }
   var showTextColorRow by remember { mutableStateOf(false) }
@@ -398,6 +409,16 @@ fun RichPageEditorScreen(
               }
             }
 
+            IconButton(
+              onClick = {
+                viewModel.flushSaveImmediately()
+                showShareSheet = true
+              },
+              modifier = Modifier.testTag("rich_page_share_button"),
+            ) {
+              Icon(Icons.Outlined.Share, contentDescription = "Share & Export", tint = topIconTint)
+            }
+
             Box {
               IconButton(onClick = { showOverflowMenu = true }) {
                 Icon(Icons.Outlined.MoreVert, contentDescription = "Page options", tint = topIconTint)
@@ -414,13 +435,12 @@ fun RichPageEditorScreen(
                   onClick = { showOverflowMenu = false; showAiSheet = true },
                 )
                 DropdownMenuItem(
-                  text = { Text("Copy as Markdown") },
+                  text = { Text("Share & Export") },
                   leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
                   onClick = {
                     showOverflowMenu = false
-                    val md = RichPageJsonHelper.buildMarkdownExport(uiState.title, uiState.document)
-                    copyToClipboard(context, "Rich Page Markdown", md)
-                    scope.launch { snackbarHostState.showSnackbar("Copied page as Markdown.") }
+                    viewModel.flushSaveImmediately()
+                    showShareSheet = true
                   },
                 )
                 HorizontalDivider()
@@ -436,19 +456,29 @@ fun RichPageEditorScreen(
 
         // Scrollable Rich Formatting Toolbar (Edit Mode)
         AnimatedVisibility(visible = uiState.isEditing) {
+          val activeStyle = uiState.activeStyle
+          val activeAlign = uiState.focusedBlock?.textAlign ?: RichTextAlign.LEFT
           Column {
             RichFormattingToolbar(
               focusedType = uiState.focusedBlock?.type,
               defaultFontStyle = uiState.document.defaultFontStyle,
+              activeStyle = activeStyle,
+              activeAlign = activeAlign,
+              hasSelectedText = uiState.hasSelectedText,
               palette = palette,
               onSelectBlockType = { type ->
                 val targetId = uiState.focusedBlockId
                 if (targetId != null) viewModel.turnBlockInto(targetId, type)
                 else viewModel.addBlock(type)
               },
-              onToggleFlag = viewModel::toggleSpanFlag,
+              onToggleFlag = { flag ->
+                val appliedToSelection = viewModel.toggleSpanFlag(flag)
+                if (!appliedToSelection && uiState.focusedBlock?.text.isNullOrEmpty()) {
+                  scope.launch { snackbarHostState.showSnackbar("Style armed for newly typed text.") }
+                }
+              },
               onCycleFontSize = {
-                val cur = uiState.focusedBlock?.spans?.firstOrNull()?.fontSizeSp
+                val cur = activeStyle.fontSizeSp
                 val next = when {
                   cur == null -> 18f
                   cur < 20f -> 22f
@@ -472,8 +502,15 @@ fun RichPageEditorScreen(
                 showHighlightRow = !showHighlightRow
                 showTextColorRow = false
               },
+              onSelectAlign = viewModel::setBlockTextAlign,
               onOpenHyperlink = {
+                val focused = uiState.focusedBlock
+                val targetBlockId = focused?.id
+                val preserved = focused?.let { uiState.effectiveSelectionRange(it) }
+                val snapStart = preserved?.first ?: uiState.activeSelectionStart
+                val snapEnd = preserved?.second ?: uiState.activeSelectionEnd
                 editingLinkSpan = null
+                linkSnapshot = if (targetBlockId != null) Triple(targetBlockId, snapStart, snapEnd) else null
                 showHyperlinkDialog = true
               },
               onOpenAddBlock = { showBlockMenu = true },
@@ -721,19 +758,40 @@ fun RichPageEditorScreen(
                   palette = palette,
                   onFocus = { viewModel.focusBlock(block.id) },
                   onSelectionChange = { s, e -> viewModel.updateSelection(block.id, s, e) },
-                  onTextChange = { viewModel.updateBlockText(block.id, it) },
+                  onTextChange = { text, s, e -> viewModel.updateBlockText(block.id, text, s, e) },
                   onToggleChecked = { viewModel.toggleTodoChecked(block.id) },
                   onToggleExpanded = { viewModel.toggleBlockExpanded(block.id) },
                   onUpdateTable = { viewModel.updateTableData(block.id, it) },
                   onUpdateMcq = { mcq, rec -> viewModel.updateMcqData(block.id, mcq, rec) },
                   onOpenBlockMenu = { activeActionBlock = block },
                   onClickNoteLink = { targetId ->
-                    viewModel.flushSaveImmediately()
-                    onNavigateToNote(targetId)
+                    val target = uiState.allNotesById[targetId]
+                    when {
+                      target == null || target.isTrashed -> {
+                        scope.launch { snackbarHostState.showSnackbar("Linked note was moved or deleted.") }
+                      }
+                      target.isLocked && !uiState.isLocked -> {
+                        scope.launch { snackbarHostState.showSnackbar("This note is protected in Secret Vault.") }
+                      }
+                      else -> {
+                        runCatching {
+                          viewModel.flushSaveImmediately()
+                          onNavigateToNote(targetId)
+                        }.onFailure {
+                          scope.launch { snackbarHostState.showSnackbar("Could not open linked note.") }
+                        }
+                      }
+                    }
                   },
-                  onClickUrlLink = { url -> openExternalUrl(context, url) },
+                  onClickUrlLink = { url ->
+                    val errorMsg = RichLinkHelper.openExternalUrlSafely(context, url)
+                    if (errorMsg != null) {
+                      scope.launch { snackbarHostState.showSnackbar(errorMsg) }
+                    }
+                  },
                   onEditLink = { span ->
                     editingLinkSpan = span
+                    linkSnapshot = Triple(block.id, span.start, span.end)
                     showHyperlinkDialog = true
                   },
                   onRemoveLink = { span -> viewModel.removeHyperlink(block.id, span) },
@@ -757,6 +815,9 @@ fun RichPageEditorScreen(
                     val path = pdfBlock.mediaPath ?: return@RichBlockRow
                     openPdfExternally(context, path)
                   },
+                  pendingCursorJump =
+                    if (uiState.pendingCursorJump?.first == block.id) uiState.pendingCursorJump?.second else null,
+                  onConsumeCursorJump = { viewModel.consumePendingCursorJump(block.id) },
                 )
               }
             }
@@ -901,6 +962,17 @@ fun RichPageEditorScreen(
       canMoveUp = idx > 0,
       canMoveDown = idx in 0 until uiState.document.blocks.lastIndex,
       onTurnInto = { viewModel.turnBlockInto(block.id, it) },
+      onConvertToSubPage = {
+        viewModel.convertBlockToSubPage(
+          blockId = block.id,
+          onDone = { _, title ->
+            scope.launch { snackbarHostState.showSnackbar("Created sub-page \"$title\"") }
+          },
+          onError = { msg ->
+            scope.launch { snackbarHostState.showSnackbar(msg) }
+          },
+        )
+      },
       onSetColor = { viewModel.setBlockAccentColor(block.id, it) },
       onDuplicate = { viewModel.duplicateBlock(block.id) },
       onMoveUp = { viewModel.moveBlockUp(block.id) },
@@ -920,16 +992,17 @@ fun RichPageEditorScreen(
   }
 
   if (showHyperlinkDialog) {
-    val focused = uiState.focusedBlock
+    val snap = linkSnapshot
     val spanToEdit = editingLinkSpan
-    val selectedPreview = if (spanToEdit != null && focused != null) {
-      focused.text.substring(spanToEdit.start.coerceIn(0, focused.text.length), spanToEdit.end.coerceIn(0, focused.text.length))
-    } else if (focused != null && uiState.activeSelectionEnd > uiState.activeSelectionStart) {
-      focused.text.substring(
-        uiState.activeSelectionStart.coerceIn(0, focused.text.length),
-        uiState.activeSelectionEnd.coerceIn(0, focused.text.length),
-      )
-    } else ""
+    val snapBlock = snap?.let { (bid, _, _) -> uiState.document.blocks.firstOrNull { it.id == bid } }
+    val selectedPreview =
+      if (snapBlock != null && spanToEdit != null) {
+        RichSpanEngine.safeSubstring(snapBlock.text, spanToEdit.start, spanToEdit.end)
+      } else if (snapBlock != null && snap != null) {
+        RichSpanEngine.safeSubstring(snapBlock.text, snap.second, snap.third)
+      } else {
+        ""
+      }
 
     HyperlinkDialog(
       linkableNotes = uiState.linkableNotes,
@@ -937,22 +1010,64 @@ fun RichPageEditorScreen(
       initialUrl = spanToEdit?.linkUrl.orEmpty(),
       initialTab = if (spanToEdit?.linkUrl != null) 1 else 0,
       onLinkNote = { target, display ->
-        val blockId = focused?.id ?: viewModel.addBlock(RichBlockType.TEXT)
-        val s = spanToEdit?.start ?: uiState.activeSelectionStart
-        val e = spanToEdit?.end ?: uiState.activeSelectionEnd
-        viewModel.applyHyperlink(blockId, s, e, displayTextOverride = display, linkNoteId = target.id, linkUrl = null)
+        val capturedSnap = linkSnapshot
+        val capturedSpan = editingLinkSpan
         showHyperlinkDialog = false
         editingLinkSpan = null
+        linkSnapshot = null
+        scope.launch {
+          try {
+            val blockId = capturedSnap?.first ?: viewModel.addBlock(RichBlockType.TEXT)
+            val s = capturedSpan?.start ?: capturedSnap?.second ?: 0
+            val e = capturedSpan?.end ?: capturedSnap?.third ?: 0
+            val ok = viewModel.applyHyperlink(
+              blockId = blockId,
+              start = s,
+              end = e,
+              displayTextOverride = display.ifBlank { target.title },
+              linkNoteId = target.id,
+              linkUrl = null,
+            )
+            if (!ok) {
+              snackbarHostState.showSnackbar("Could not insert link. Please try again.")
+            }
+          } catch (_: Exception) {
+            snackbarHostState.showSnackbar("Could not insert link. Please try again.")
+          }
+        }
       },
       onLinkUrl = { url, display ->
-        val blockId = focused?.id ?: viewModel.addBlock(RichBlockType.TEXT)
-        val s = spanToEdit?.start ?: uiState.activeSelectionStart
-        val e = spanToEdit?.end ?: uiState.activeSelectionEnd
-        viewModel.applyHyperlink(blockId, s, e, displayTextOverride = display, linkNoteId = null, linkUrl = url)
+        val capturedSnap = linkSnapshot
+        val capturedSpan = editingLinkSpan
         showHyperlinkDialog = false
         editingLinkSpan = null
+        linkSnapshot = null
+        scope.launch {
+          try {
+            val blockId = capturedSnap?.first ?: viewModel.addBlock(RichBlockType.TEXT)
+            val s = capturedSpan?.start ?: capturedSnap?.second ?: 0
+            val e = capturedSpan?.end ?: capturedSnap?.third ?: 0
+            val ok = viewModel.applyHyperlink(
+              blockId = blockId,
+              start = s,
+              end = e,
+              displayTextOverride = display.ifBlank { url },
+              linkNoteId = null,
+              linkUrl = url,
+            )
+            if (!ok) {
+              snackbarHostState.showSnackbar("Please enter a valid URL.")
+            }
+          } catch (_: Exception) {
+            snackbarHostState.showSnackbar("Could not insert link. Please try again.")
+          }
+        }
       },
-      onDismiss = { showHyperlinkDialog = false; editingLinkSpan = null },
+      onDismiss = {
+        showHyperlinkDialog = false
+        editingLinkSpan = null
+        linkSnapshot = null
+      },
     )
   }
 
@@ -973,6 +1088,22 @@ fun RichPageEditorScreen(
       },
       onSelectFontStyle = viewModel::setDefaultFontStyle,
       onDismiss = { showAppearanceSheet = false },
+    )
+  }
+
+  if (showShareSheet) {
+    ShareExportSheet(
+      content = ShareableContent.RichPageContent(
+        noteId = uiState.noteId,
+        displayTitle = uiState.title.ifBlank { "Untitled Page" },
+        document = uiState.document,
+        tags = uiState.tags,
+        updatedAt = uiState.updatedAt,
+        coverColor = uiState.coverColor,
+        isLocked = uiState.isVaultProtected || uiState.isLocked,
+      ),
+      onDismiss = { showShareSheet = false },
+      onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
     )
   }
 
@@ -1037,6 +1168,9 @@ fun RichPageEditorScreen(
 private fun RichFormattingToolbar(
   focusedType: RichBlockType?,
   defaultFontStyle: RichPageFontStyle,
+  activeStyle: RichSpanStyle,
+  activeAlign: RichTextAlign,
+  hasSelectedText: Boolean,
   palette: RichPagePalette,
   onSelectBlockType: (RichBlockType) -> Unit,
   onToggleFlag: (String) -> Unit,
@@ -1044,11 +1178,13 @@ private fun RichFormattingToolbar(
   onCycleFontStyle: () -> Unit,
   onToggleTextColorRow: () -> Unit,
   onToggleHighlightRow: () -> Unit,
+  onSelectAlign: (RichTextAlign) -> Unit,
   onOpenHyperlink: () -> Unit,
   onOpenAddBlock: () -> Unit,
 ) {
   val barBg = if (palette.isDark) Color(0xFF0F182D) else Color(0xFFF8FAFC)
   val iconTint = if (palette.isDark) Color.White else Color(0xFF0F172A)
+  val activeBg = palette.linkColor.copy(alpha = if (palette.isDark) 0.28f else 0.20f)
 
   Surface(
     color = barBg,
@@ -1082,6 +1218,144 @@ private fun RichFormattingToolbar(
         }
       }
 
+      if (hasSelectedText) {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = Color(0xFF8B5CF6).copy(alpha = 0.24f),
+          border = BorderStroke(0.8.dp, Color(0xFFA78BFA).copy(alpha = 0.55f)),
+          modifier = Modifier.padding(horizontal = 3.dp),
+        ) {
+          Text(
+            text = "Sel",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (palette.isDark) Color(0xFFDDD6FE) else Color(0xFF6D28D9),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      // B I U S inline styles with live active highlight
+      ToolbarToggleIcon(
+        active = activeStyle.bold,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Bold",
+        icon = Icons.Outlined.FormatBold,
+        onClick = { onToggleFlag("bold") },
+      )
+      ToolbarToggleIcon(
+        active = activeStyle.italic,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Italic",
+        icon = Icons.Outlined.FormatItalic,
+        onClick = { onToggleFlag("italic") },
+      )
+      ToolbarToggleIcon(
+        active = activeStyle.underline,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Underline",
+        icon = Icons.Outlined.FormatUnderlined,
+        onClick = { onToggleFlag("underline") },
+      )
+      ToolbarToggleIcon(
+        active = activeStyle.strikethrough,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Strikethrough",
+        icon = Icons.Outlined.FormatStrikethrough,
+        onClick = { onToggleFlag("strike") },
+      )
+
+      // Subtle divider
+      Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(palette.border))
+
+      // Color & Highlight
+      ToolbarToggleIcon(
+        active = !activeStyle.textColorHex.isNullOrBlank(),
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Text color",
+        icon = Icons.Outlined.FormatColorText,
+        onClick = onToggleTextColorRow,
+      )
+      ToolbarToggleIcon(
+        active = !activeStyle.highlightColorHex.isNullOrBlank(),
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Highlight color",
+        icon = Icons.Outlined.Highlight,
+        onClick = onToggleHighlightRow,
+      )
+
+      Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(palette.border))
+
+      // Text Alignment (Left, Center, Right, Justify)
+      ToolbarToggleIcon(
+        active = activeAlign == RichTextAlign.LEFT,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Align left",
+        icon = Icons.Outlined.FormatAlignLeft,
+        onClick = { onSelectAlign(RichTextAlign.LEFT) },
+      )
+      ToolbarToggleIcon(
+        active = activeAlign == RichTextAlign.CENTER,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Align center",
+        icon = Icons.Outlined.FormatAlignCenter,
+        onClick = { onSelectAlign(RichTextAlign.CENTER) },
+      )
+      ToolbarToggleIcon(
+        active = activeAlign == RichTextAlign.RIGHT,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Align right",
+        icon = Icons.Outlined.FormatAlignRight,
+        onClick = { onSelectAlign(RichTextAlign.RIGHT) },
+      )
+      ToolbarToggleIcon(
+        active = activeAlign == RichTextAlign.JUSTIFY,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = iconTint,
+        contentDescription = "Justify",
+        icon = Icons.Outlined.FormatAlignJustify,
+        onClick = { onSelectAlign(RichTextAlign.JUSTIFY) },
+      )
+
+      Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(palette.border))
+
+      // Hyperlink
+      ToolbarToggleIcon(
+        active = activeStyle.hasLink,
+        activeBg = activeBg,
+        activeTint = palette.linkColor,
+        inactiveTint = palette.linkColor,
+        contentDescription = "Insert hyperlink",
+        icon = Icons.Outlined.Link,
+        onClick = onOpenHyperlink,
+      )
+
+      TextButton(onClick = onCycleFontSize) {
+        Text("A±", color = iconTint, fontWeight = FontWeight.Bold)
+      }
+      TextButton(onClick = onCycleFontStyle) {
+        Text(defaultFontStyle.displayName, color = palette.linkColor, fontWeight = FontWeight.SemiBold)
+      }
+
       // Heading quick switcher
       listOf(
         "P" to RichBlockType.TEXT,
@@ -1108,34 +1382,35 @@ private fun RichFormattingToolbar(
           )
         }
       }
+    }
+  }
+}
 
-      IconButton(onClick = { onToggleFlag("bold") }) {
-        Icon(Icons.Outlined.FormatBold, contentDescription = "Bold", tint = iconTint)
-      }
-      IconButton(onClick = { onToggleFlag("italic") }) {
-        Icon(Icons.Outlined.FormatItalic, contentDescription = "Italic", tint = iconTint)
-      }
-      IconButton(onClick = { onToggleFlag("underline") }) {
-        Icon(Icons.Outlined.FormatUnderlined, contentDescription = "Underline", tint = iconTint)
-      }
-      IconButton(onClick = { onToggleFlag("strike") }) {
-        Icon(Icons.Outlined.FormatStrikethrough, contentDescription = "Strikethrough", tint = iconTint)
-      }
-      TextButton(onClick = onCycleFontSize) {
-        Text("A±", color = iconTint, fontWeight = FontWeight.Bold)
-      }
-      TextButton(onClick = onCycleFontStyle) {
-        Text(defaultFontStyle.displayName, color = palette.linkColor, fontWeight = FontWeight.SemiBold)
-      }
-      IconButton(onClick = onToggleTextColorRow) {
-        Icon(Icons.Outlined.FormatColorText, contentDescription = "Text color", tint = iconTint)
-      }
-      IconButton(onClick = onToggleHighlightRow) {
-        Icon(Icons.Outlined.Highlight, contentDescription = "Highlight color", tint = iconTint)
-      }
-      IconButton(onClick = onOpenHyperlink) {
-        Icon(Icons.Outlined.Link, contentDescription = "Insert hyperlink", tint = palette.linkColor)
-      }
+@Composable
+private fun ToolbarToggleIcon(
+  active: Boolean,
+  activeBg: Color,
+  activeTint: Color,
+  inactiveTint: Color,
+  contentDescription: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  onClick: () -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(9.dp),
+    color = if (active) activeBg else Color.Transparent,
+    modifier = Modifier
+      .minimumInteractiveComponentSize()
+      .clip(RoundedCornerShape(9.dp))
+      .clickable(onClick = onClick),
+  ) {
+    Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+      Icon(
+        imageVector = icon,
+        contentDescription = contentDescription,
+        tint = if (active) activeTint else inactiveTint,
+        modifier = Modifier.size(20.dp),
+      )
     }
   }
 }
@@ -1216,12 +1491,7 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
   cm.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
-private fun openExternalUrl(context: Context, url: String) {
-  runCatching {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-    context.startActivity(intent)
-  }
-}
+// External URL launches now route through RichLinkHelper.openExternalUrlSafely(...)
 
 private fun openPdfExternally(context: Context, absolutePath: String) {
   runCatching {

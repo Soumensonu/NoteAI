@@ -49,7 +49,7 @@ enum class InkTool(
   val alpha: Float,
 ) {
   PRESSURE_PEN(
-    displayName = "Pen",
+    displayName = "Ballpoint Pen",
     defaultSize = 5.5f,
     defaultEpsilon = 0.1f,
     minSize = 1.5f,
@@ -57,7 +57,7 @@ enum class InkTool(
     alpha = 1f,
   ),
   MARKER(
-    displayName = "Marker",
+    displayName = "Brush",
     defaultSize = 10f,
     defaultEpsilon = 0.1f,
     minSize = 3f,
@@ -73,7 +73,7 @@ enum class InkTool(
     alpha = 0.32f,
   ),
   DASHED_LINE(
-    displayName = "Dashed",
+    displayName = "Dashed Line",
     defaultSize = 5f,
     defaultEpsilon = 0.1f,
     minSize = 2f,
@@ -81,7 +81,7 @@ enum class InkTool(
     alpha = 1f,
   ),
   CALLIGRAPHY(
-    displayName = "Calligraphy",
+    displayName = "Fountain / Calligraphy",
     defaultSize = 6.5f,
     defaultEpsilon = 0.08f,
     minSize = 2f,

@@ -3,6 +3,9 @@
     <cache-path
         name="exported_pdfs"
         path="exported_pdfs/" />
+    <cache-path
+        name="exports"
+        path="exports/" />
     <files-path
         name="shared_pdfs"
         path="exported_pdfs/" />
