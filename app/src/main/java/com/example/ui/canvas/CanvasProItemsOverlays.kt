@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,7 +37,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatColorFill
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.OpenWith
@@ -90,6 +93,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -102,6 +106,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import com.example.data.media.NoteVideoHelper
 import com.example.data.model.CanvasShapeItem
 import com.example.data.model.CanvasShapeKind
@@ -270,6 +275,7 @@ fun CanvasShapesOverlay(
   onUpdateShapeStyle: (CanvasShapeItem) -> Unit,
   onOpenShapeStyle: (String) -> Unit = {},
   onSpawnChildNode: (parentId: String, direction: Int) -> Unit = { _, _ -> },
+  onDuplicateShape: (String) -> Unit = {},
   onDeleteShape: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -277,8 +283,18 @@ fun CanvasShapesOverlay(
   val density = LocalDensity.current
   val isDarkTheme = LocalNoteAiVisuals.current.isDark
   val canInteract = isInteractive && !isLayerLocked
+  var containerWidthPx by remember { mutableIntStateOf(0) }
+  var containerHeightPx by remember { mutableIntStateOf(0) }
 
-  Box(modifier = modifier.fillMaxSize().alpha(layerOpacity)) {
+  Box(
+    modifier = modifier
+      .fillMaxSize()
+      .alpha(layerOpacity)
+      .onSizeChanged {
+        containerWidthPx = it.width
+        containerHeightPx = it.height
+      },
+  ) {
     // Draw all shapes in crisp vector Canvas
     Canvas(modifier = Modifier.fillMaxSize()) {
       shapes.forEach { shape ->
@@ -326,90 +342,123 @@ fun CanvasShapesOverlay(
       }
     }
 
-    // Hitboxes & controls for interactive editing
+    // Accurate single-tap hit-testing across all shapes in topmost z-order
+    // (connectors use segment/curve distance so empty bounding boxes never steal taps)
     if (canInteract) {
-      shapes.forEach { shape ->
-        val isSelected = shape.id == selectedShapeId
+      val currentShapes by rememberUpdatedState(shapes)
+      val currentSelectedId by rememberUpdatedState(selectedShapeId)
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .pointerInput(canInteract) {
+            detectTapGestures(
+              onTap = { pos ->
+                val hit = currentShapes.lastOrNull { sh ->
+                  CanvasInfographicShapes.isPointNearCanvasShape(pos.x, pos.y, sh, tolerance = 36f)
+                }
+                if (hit != null) {
+                  onSelectShape(if (hit.id == currentSelectedId) null else hit.id)
+                } else if (currentSelectedId != null) {
+                  onSelectShape(null)
+                }
+              },
+            )
+          },
+      )
+
+      // Interactive drag, resize, Mind Map '+' handles, and floating bar for the selected shape
+      val selectedShape = shapes.firstOrNull { it.id == selectedShapeId }
+      if (selectedShape != null) {
+        val shape = selectedShape
         var liveX by remember(shape.id, shape.x) { mutableFloatStateOf(shape.x) }
         var liveY by remember(shape.id, shape.y) { mutableFloatStateOf(shape.y) }
         var liveW by remember(shape.id, shape.width) { mutableFloatStateOf(shape.width) }
         var liveH by remember(shape.id, shape.height) { mutableFloatStateOf(shape.height) }
 
-        val boxWdp = with(density) { (liveW + 24f).coerceAtLeast(48f).toDp() }
-        val boxHdp = with(density) { (liveH + 24f).coerceAtLeast(48f).toDp() }
+        val minHitPx = with(density) { 56.dp.toPx() }
+        val hitWpx = (liveW + 28f).coerceAtLeast(minHitPx)
+        val hitHpx = (liveH + 28f).coerceAtLeast(minHitPx)
+        val hitLeft = liveX + (liveW - hitWpx) / 2f
+        val hitTop = liveY + (liveH - hitHpx) / 2f
+        val boxWdp = with(density) { hitWpx.toDp() }
+        val boxHdp = with(density) { hitHpx.toDp() }
 
         Box(
           modifier =
             Modifier
-              .offset { IntOffset((liveX - 12f).roundToInt(), (liveY - 12f).roundToInt()) }
+              .zIndex(30f)
+              .offset { IntOffset(hitLeft.roundToInt(), hitTop.roundToInt()) }
               .size(width = boxWdp, height = boxHdp)
-              .pointerInput(shape.id, isSelected) {
-                detectTapGestures(onTap = { onSelectShape(if (isSelected) null else shape.id) })
-              }
-              .then(
-                if (isSelected) {
-                  Modifier.pointerInput(shape.id) {
-                    detectDragGestures(
-                      onDrag = { change, dragAmount ->
-                        change.consume()
-                        liveX += dragAmount.x
-                        liveY += dragAmount.y
-                        onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, false)
-                      },
-                      onDragEnd = { onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, true) },
-                    )
-                  }
-                } else {
-                  Modifier
-                }
-              ),
+              .pointerInput(shape.id) {
+                detectDragGestures(
+                  onDrag = { change, dragAmount ->
+                    change.consume()
+                    liveX += dragAmount.x
+                    liveY += dragAmount.y
+                    onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, false)
+                  },
+                  onDragEnd = { onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, true) },
+                  onDragCancel = { onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, true) },
+                )
+              },
         ) {
-          if (isSelected) {
-            // Corner Resize Handle
+          // Corner Resize Handle (48dp touch target wrapping sleek circular knob)
+          Box(
+            modifier =
+              Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 12.dp, y = 12.dp)
+                .minimumInteractiveComponentSize()
+                .size(48.dp)
+                .pointerInput(shape.id) {
+                  detectDragGestures(
+                    onDrag = { change, dragAmount ->
+                      change.consume()
+                      liveW = (liveW + dragAmount.x).coerceAtLeast(40f)
+                      liveH = (liveH + dragAmount.y).coerceAtLeast(40f)
+                      onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, false)
+                    },
+                    onDragEnd = { onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, true) },
+                    onDragCancel = { onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, true) },
+                  )
+                }
+                .testTag("shape_resize_${shape.id}"),
+            contentAlignment = Alignment.Center,
+          ) {
             Box(
-              modifier =
-                Modifier
-                  .align(Alignment.BottomEnd)
-                  .offset(x = 6.dp, y = 6.dp)
-                  .minimumInteractiveComponentSize()
-                  .size(24.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFF06B6D4))
-                  .border(2.dp, Color.White, CircleShape)
-                  .pointerInput(shape.id) {
-                    detectDragGestures(
-                      onDrag = { change, dragAmount ->
-                        change.consume()
-                        liveW = (liveW + dragAmount.x).coerceAtLeast(40f)
-                        liveH = (liveH + dragAmount.y).coerceAtLeast(40f)
-                        onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, false)
-                      },
-                      onDragEnd = { onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, true) },
-                    )
-                  }
-                  .testTag("shape_resize_${shape.id}"),
+              modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF06B6D4))
+                .border(2.dp, Color.White, CircleShape),
             )
+          }
 
-            // Quick '+' handles on all 4 sides of Mind Map / Flow stamps to spawn connected child nodes
-            if (shape.kind.isMindMapStamp) {
-              val handles = listOf(
-                Triple(Alignment.CenterEnd, 0, Pair(18.dp, 0.dp)), // Right
-                Triple(Alignment.BottomCenter, 1, Pair(0.dp, 18.dp)), // Bottom
-                Triple(Alignment.CenterStart, 2, Pair((-18).dp, 0.dp)), // Left
-                Triple(Alignment.TopCenter, 3, Pair(0.dp, (-18).dp)), // Top
-              )
-              handles.forEach { (align, dir, off) ->
+          // Quick '+' handles on all 4 sides of Mind Map / Flow stamps to spawn connected child nodes
+          if (shape.kind.isMindMapStamp) {
+            val handles = listOf(
+              Triple(Alignment.CenterEnd, 0, Pair(28.dp, 0.dp)), // Right
+              Triple(Alignment.BottomCenter, 1, Pair(0.dp, 28.dp)), // Bottom
+              Triple(Alignment.CenterStart, 2, Pair((-28).dp, 0.dp)), // Left
+              Triple(Alignment.TopCenter, 3, Pair(0.dp, (-28).dp)), // Top
+            )
+            handles.forEach { (align, dir, off) ->
+              Box(
+                modifier = Modifier
+                  .align(align)
+                  .offset(x = off.first, y = off.second)
+                  .minimumInteractiveComponentSize()
+                  .size(48.dp)
+                  .clickable { onSpawnChildNode(shape.id, dir) }
+                  .testTag("mindmap_spawn_${shape.id}_$dir"),
+                contentAlignment = Alignment.Center,
+              ) {
                 Box(
                   modifier = Modifier
-                    .align(align)
-                    .offset(x = off.first, y = off.second)
-                    .minimumInteractiveComponentSize()
                     .size(24.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF8B5CF6))
-                    .border(1.5.dp, Color.White, CircleShape)
-                    .clickable { onSpawnChildNode(shape.id, dir) }
-                    .testTag("mindmap_spawn_${shape.id}_$dir"),
+                    .border(1.5.dp, Color.White, CircleShape),
                   contentAlignment = Alignment.Center,
                 ) {
                   Text("+", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -419,23 +468,78 @@ fun CanvasShapesOverlay(
           }
         }
 
-        if (isSelected) {
-          // Floating Mini Action Pill above shape
-          Surface(
-            modifier = Modifier.offset {
-              IntOffset(liveX.roundToInt().coerceAtLeast(8), (liveY - with(density) { 56.dp.toPx() }).roundToInt().coerceAtLeast(16))
-            },
-            shape = RoundedCornerShape(50),
-            color = Color(0xFF0F172A).copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.45f)),
-            shadowElevation = 6.dp,
+        // Universal Floating Action Bar: pinned Move left, scrollable Edit/Fill/Style/Colors middle, pinned Duplicate + red Delete right
+        val barOffsetYPx = with(density) { 60.dp.toPx() }
+        val belowGapPx = with(density) { 18.dp.toPx() }
+        val clampedBarX =
+          if (containerWidthPx > 0) {
+            liveX.roundToInt().coerceIn(8, (containerWidthPx - with(density) { 300.dp.toPx() }.roundToInt()).coerceAtLeast(8))
+          } else {
+            liveX.roundToInt().coerceAtLeast(8)
+          }
+        val preferAboveY = (liveY - barOffsetYPx).roundToInt()
+        val barY = if (preferAboveY >= 16) preferAboveY else (liveY + liveH + belowGapPx).roundToInt()
+          .let { yBelow -> if (containerHeightPx > 0) yBelow.coerceAtMost((containerHeightPx - with(density) { 64.dp.toPx() }.roundToInt()).coerceAtLeast(16)) else yBelow }
+
+        Surface(
+          modifier = Modifier
+            .zIndex(35f)
+            .offset { IntOffset(clampedBarX, barY) }
+            .widthIn(max = 356.dp),
+          shape = RoundedCornerShape(50),
+          color = Color(0xFF0F172A).copy(alpha = 0.95f),
+          border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.5f)),
+          shadowElevation = 8.dp,
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
+            // Pinned Move drag handle
+            Box(
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .size(48.dp)
+                .pointerInput(shape.id) {
+                  detectDragGestures(
+                    onDrag = { change, dragAmount ->
+                      change.consume()
+                      liveX += dragAmount.x
+                      liveY += dragAmount.y
+                      onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, false)
+                    },
+                    onDragEnd = { onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, true) },
+                    onDragCancel = { onMoveResizeShape(shape.id, liveX, liveY, liveW, liveH, true) },
+                  )
+                }
+                .testTag("shape_move_${shape.id}"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.OpenWith,
+                contentDescription = "Move shape",
+                tint = Color(0xFF67E8F9),
+                modifier = Modifier.size(18.dp),
+              )
+            }
+
+            // Scrollable middle: Edit, Fill, Style, Color presets
             Row(
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
               if (shape.supportsLabel) {
+                IconButton(
+                  onClick = { onOpenShapeStyle(shape.id) },
+                  modifier = Modifier.testTag("shape_edit_${shape.id}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = "Edit label",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
                 IconButton(
                   onClick = { onUpdateShapeStyle(shape.copy(isFilled = !shape.isFilled)) },
                   modifier = Modifier.testTag("shape_fill_${shape.id}"),
@@ -465,30 +569,50 @@ fun CanvasShapesOverlay(
                   modifier =
                     Modifier
                       .minimumInteractiveComponentSize()
+                      .clip(CircleShape)
+                      .clickable {
+                        onUpdateShapeStyle(shape.copy(strokeColorHex = hex, fillColorHex = hex))
+                      }
+                      .padding(6.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Box(
+                    modifier = Modifier
                       .size(20.dp)
                       .clip(CircleShape)
                       .background(c)
                       .border(
                         width = if (shape.strokeColorHex.equals(hex, true)) 2.dp else 1.dp,
-                        color = if (shape.strokeColorHex.equals(hex, true)) Color.White else Color.White.copy(alpha = 0.3f),
+                        color = if (shape.strokeColorHex.equals(hex, true)) Color.White else Color.White.copy(alpha = 0.35f),
                         shape = CircleShape,
-                      )
-                      .clickable {
-                        onUpdateShapeStyle(shape.copy(strokeColorHex = hex, fillColorHex = hex))
-                      },
-                )
+                      ),
+                  )
+                }
               }
-              IconButton(
-                onClick = { onDeleteShape(shape.id) },
-                modifier = Modifier.testTag("shape_delete_${shape.id}"),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.DeleteOutline,
-                  contentDescription = "Delete shape",
-                  tint = Color(0xFFF87171),
-                  modifier = Modifier.size(18.dp),
-                )
-              }
+            }
+
+            // Pinned Duplicate & red Delete (never hidden behind scroll!)
+            IconButton(
+              onClick = { onDuplicateShape(shape.id) },
+              modifier = Modifier.testTag("shape_duplicate_${shape.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.ContentCopy,
+                contentDescription = "Duplicate shape",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+            IconButton(
+              onClick = { onDeleteShape(shape.id) },
+              modifier = Modifier.testTag("shape_delete_${shape.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.DeleteOutline,
+                contentDescription = "Delete shape",
+                tint = Color(0xFFEF4444),
+                modifier = Modifier.size(19.dp),
+              )
             }
           }
         }
@@ -511,6 +635,7 @@ fun CanvasTablesOverlay(
   onSelectTable: (String?) -> Unit,
   onMoveResizeTable: (id: String, x: Float, y: Float, width: Float, height: Float, commitHistory: Boolean) -> Unit,
   onUpdateTable: (CanvasTableItem, Boolean) -> Unit,
+  onDuplicateTable: (String) -> Unit = {},
   onDeleteTable: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -534,28 +659,30 @@ fun CanvasTablesOverlay(
       val cells = remember(table.cells, table.rows, table.cols) { table.normalizedCells() }
 
       Column(
-        modifier = Modifier.offset { IntOffset(liveX.roundToInt(), liveY.roundToInt()) },
+        modifier = Modifier
+          .offset { IntOffset(liveX.roundToInt(), liveY.roundToInt()) }
+          .zIndex(if (isSelected) 28f else 6f),
         verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        // Floating Table Action Bar (when selected)
+        // Floating Table Action Bar: pinned Move left, scrollable tools middle, pinned Duplicate + red Delete right
         if (isSelected) {
           Surface(
+            modifier = Modifier.widthIn(max = 356.dp),
             shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF0F172A).copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.45f)),
-            shadowElevation = 6.dp,
+            color = Color(0xFF0F172A).copy(alpha = 0.95f),
+            border = BorderStroke(1.dp, Color(0xFF22D3EE).copy(alpha = 0.5f)),
+            shadowElevation = 8.dp,
           ) {
             Row(
-              modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp),
+              modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-              // Drag handle
+              // Pinned drag handle
               Box(
                 modifier =
                   Modifier
                     .minimumInteractiveComponentSize()
-                    .padding(horizontal = 6.dp)
+                    .size(48.dp)
                     .pointerInput(table.id) {
                       detectDragGestures(
                         onDrag = { change, drag ->
@@ -565,64 +692,89 @@ fun CanvasTablesOverlay(
                           onMoveResizeTable(table.id, liveX, liveY, liveW, liveH, false)
                         },
                         onDragEnd = { onMoveResizeTable(table.id, liveX, liveY, liveW, liveH, true) },
+                        onDragCancel = { onMoveResizeTable(table.id, liveX, liveY, liveW, liveH, true) },
                       )
-                    },
+                    }
+                    .testTag("table_move_${table.id}"),
                 contentAlignment = Alignment.Center,
               ) {
                 Icon(Icons.Outlined.OpenWith, contentDescription = "Move table", tint = Color(0xFF67E8F9), modifier = Modifier.size(18.dp))
               }
-              MiniChipAction("+R") {
-                if (table.rows < 12) {
-                  val nextRows = table.rows + 1
-                  val nextCells = cells + listOf(List(table.cols) { "" })
-                  onUpdateTable(table.copy(rows = nextRows, cells = nextCells, height = liveH + 56f), true)
+
+              // Scrollable table controls
+              Row(
+                modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                MiniChipAction("+R") {
+                  if (table.rows < 12) {
+                    val nextRows = table.rows + 1
+                    val nextCells = cells + listOf(List(table.cols) { "" })
+                    onUpdateTable(table.copy(rows = nextRows, cells = nextCells, height = liveH + 56f), true)
+                  }
+                }
+                MiniChipAction("-R") {
+                  if (table.rows > 1) {
+                    val nextRows = table.rows - 1
+                    val nextCells = cells.take(nextRows)
+                    onUpdateTable(table.copy(rows = nextRows, cells = nextCells, height = (liveH - 56f).coerceAtLeast(130f)), true)
+                  }
+                }
+                MiniChipAction("+C") {
+                  if (table.cols < 10) {
+                    val nextCols = table.cols + 1
+                    val nextCells = cells.map { it + "" }
+                    onUpdateTable(table.copy(cols = nextCols, cells = nextCells, width = liveW + 100f), true)
+                  }
+                }
+                MiniChipAction("-C") {
+                  if (table.cols > 1) {
+                    val nextCols = table.cols - 1
+                    val nextCells = cells.map { it.take(nextCols) }
+                    onUpdateTable(table.copy(cols = nextCols, cells = nextCells, width = (liveW - 100f).coerceAtLeast(240f)), true)
+                  }
+                }
+                MiniChipAction(if (table.hasHeaderRow) "Hdr✓" else "Hdr") {
+                  onUpdateTable(table.copy(hasHeaderRow = !table.hasHeaderRow), true)
+                }
+                TableBorderPresets.forEach { (bHex, hHex) ->
+                  Box(
+                    modifier =
+                      Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .clickable { onUpdateTable(table.copy(borderColorHex = bHex, headerColorHex = hHex), true) }
+                        .padding(6.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Box(
+                      modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(parseHexColor(bHex))
+                        .border(
+                          width = if (table.borderColorHex.equals(bHex, true)) 2.dp else 1.dp,
+                          color = Color.White,
+                          shape = CircleShape,
+                        ),
+                    )
+                  }
                 }
               }
-              MiniChipAction("-R") {
-                if (table.rows > 1) {
-                  val nextRows = table.rows - 1
-                  val nextCells = cells.take(nextRows)
-                  onUpdateTable(table.copy(rows = nextRows, cells = nextCells, height = (liveH - 56f).coerceAtLeast(130f)), true)
-                }
-              }
-              MiniChipAction("+C") {
-                if (table.cols < 10) {
-                  val nextCols = table.cols + 1
-                  val nextCells = cells.map { it + "" }
-                  onUpdateTable(table.copy(cols = nextCols, cells = nextCells, width = liveW + 100f), true)
-                }
-              }
-              MiniChipAction("-C") {
-                if (table.cols > 1) {
-                  val nextCols = table.cols - 1
-                  val nextCells = cells.map { it.take(nextCols) }
-                  onUpdateTable(table.copy(cols = nextCols, cells = nextCells, width = (liveW - 100f).coerceAtLeast(240f)), true)
-                }
-              }
-              MiniChipAction(if (table.hasHeaderRow) "Hdr✓" else "Hdr") {
-                onUpdateTable(table.copy(hasHeaderRow = !table.hasHeaderRow), true)
-              }
-              TableBorderPresets.forEach { (bHex, hHex) ->
-                Box(
-                  modifier =
-                    Modifier
-                      .minimumInteractiveComponentSize()
-                      .size(18.dp)
-                      .clip(CircleShape)
-                      .background(parseHexColor(bHex))
-                      .border(
-                        width = if (table.borderColorHex.equals(bHex, true)) 2.dp else 1.dp,
-                        color = Color.White,
-                        shape = CircleShape,
-                      )
-                      .clickable { onUpdateTable(table.copy(borderColorHex = bHex, headerColorHex = hHex), true) },
-                )
+
+              // Pinned Duplicate & red Delete (OUTSIDE horizontalScroll)
+              IconButton(
+                onClick = { onDuplicateTable(table.id) },
+                modifier = Modifier.testTag("table_duplicate_${table.id}"),
+              ) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate table", tint = Color.White, modifier = Modifier.size(18.dp))
               }
               IconButton(
                 onClick = { onDeleteTable(table.id) },
                 modifier = Modifier.testTag("table_delete_${table.id}"),
               ) {
-                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete table", tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete table", tint = Color(0xFFEF4444), modifier = Modifier.size(19.dp))
               }
             }
           }

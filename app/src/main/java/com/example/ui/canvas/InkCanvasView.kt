@@ -5,6 +5,8 @@ import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -32,12 +34,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.withSaveLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
+import kotlin.math.hypot
 import androidx.core.graphics.withSave
 import androidx.ink.authoring.compose.InProgressStrokes
 import androidx.ink.brush.Brush
@@ -135,10 +141,12 @@ fun InkCanvasView(
   onStartEditingTextBox: (String?) -> Unit = {},
   onMoveResizeTextBox: (id: String, x: Float, y: Float, width: Float, height: Float, commitHistory: Boolean) -> Unit = { _, _, _, _, _, _ -> },
   onUpdateTextBoxStyle: (CanvasTextBoxItem) -> Unit = {},
+  onDuplicateTextBox: (String) -> Unit = {},
   onDeleteTextBox: (String) -> Unit = {},
   onSelectImage: (String?) -> Unit = {},
   onMoveResizeImage: (id: String, x: Float, y: Float, width: Float, height: Float, commitHistory: Boolean) -> Unit = { _, _, _, _, _, _ -> },
   onToggleImageBehindInk: (String) -> Unit = {},
+  onDuplicateImage: (String) -> Unit = {},
   onDeleteImage: (String) -> Unit = {},
   onCommitShape: (CanvasShapeItem) -> Unit = {},
   onSelectShape: (String?) -> Unit = {},
@@ -147,15 +155,18 @@ fun InkCanvasView(
   onOpenShapeStyle: (String) -> Unit = {},
   onSpawnChildNode: (String, Int) -> Unit = { _, _ -> },
   onStyleSelectedShape: (() -> Unit)? = null,
+  onDuplicateShape: (String) -> Unit = {},
   onDeleteShape: (String) -> Unit = {},
   onSelectTable: (String?) -> Unit = {},
   onMoveResizeTable: (String, Float, Float, Float, Float, Boolean) -> Unit = { _, _, _, _, _, _ -> },
   onUpdateTable: (CanvasTableItem, Boolean) -> Unit = { _, _ -> },
+  onDuplicateTable: (String) -> Unit = {},
   onDeleteTable: (String) -> Unit = {},
   onSelectVideo: (String?) -> Unit = {},
   onPlayVideo: (CanvasVideoItem) -> Unit = {},
   onMoveResizeVideo: (String, Float, Float, Float, Float, Boolean) -> Unit = { _, _, _, _, _, _ -> },
   onDeleteVideo: (String) -> Unit = {},
+  onLongPressSelectAt: (Offset) -> Boolean = { false },
   onCanvasSizeMeasured: (Float, Float) -> Unit = { _, _ -> },
   isReadOnly: Boolean = false,
   modifier: Modifier = Modifier,
@@ -322,6 +333,7 @@ fun InkCanvasView(
         onSelectImage = onSelectImage,
         onMoveResizeImage = onMoveResizeImage,
         onToggleBehindInk = onToggleImageBehindInk,
+        onDuplicateImage = onDuplicateImage,
         onDeleteImage = onDeleteImage,
       )
     }
@@ -376,6 +388,7 @@ fun InkCanvasView(
               onUpdateShapeStyle = onUpdateShapeStyle,
               onOpenShapeStyle = onOpenShapeStyle,
               onSpawnChildNode = onSpawnChildNode,
+              onDuplicateShape = onDuplicateShape,
               onDeleteShape = onDeleteShape,
             )
           }
@@ -396,6 +409,7 @@ fun InkCanvasView(
               onUpdateShapeStyle = onUpdateShapeStyle,
               onOpenShapeStyle = onOpenShapeStyle,
               onSpawnChildNode = onSpawnChildNode,
+              onDuplicateShape = onDuplicateShape,
               onDeleteShape = onDeleteShape,
             )
           }
@@ -410,6 +424,7 @@ fun InkCanvasView(
             onSelectImage = onSelectImage,
             onMoveResizeImage = onMoveResizeImage,
             onToggleBehindInk = onToggleImageBehindInk,
+            onDuplicateImage = onDuplicateImage,
             onDeleteImage = onDeleteImage,
           )
           // Floating Canvas Text Boxes
@@ -424,6 +439,7 @@ fun InkCanvasView(
             onStartEditingTextBox = onStartEditingTextBox,
             onMoveResizeTextBox = onMoveResizeTextBox,
             onUpdateTextBoxStyle = onUpdateTextBoxStyle,
+            onDuplicateTextBox = onDuplicateTextBox,
             onDeleteTextBox = onDeleteTextBox,
           )
           // Floating Editable Canvas Tables
@@ -436,6 +452,7 @@ fun InkCanvasView(
             onSelectTable = onSelectTable,
             onMoveResizeTable = onMoveResizeTable,
             onUpdateTable = onUpdateTable,
+            onDuplicateTable = onDuplicateTable,
             onDeleteTable = onDeleteTable,
           )
           // Floating Canvas Video Cards (Play works in both Edit & View Mode!)
@@ -498,8 +515,11 @@ fun InkCanvasView(
           selectedTableId != null ||
           selectedVideoId != null
 
+      val currentOnLongPressSelectAt by rememberUpdatedState(onLongPressSelectAt)
+      val haptics = LocalHapticFeedback.current
+
       when {
-        isLassoMode -> {
+        isLassoMode && !hasFloatingSelection -> {
           LassoSelectionOverlay(
             selection = lassoSelection,
             selectionMode = selectionMode,
@@ -524,7 +544,7 @@ fun InkCanvasView(
           )
         }
 
-        isShapeMode -> {
+        isShapeMode && !hasFloatingSelection -> {
           ShapeDrawOverlay(
             shapeKind = selectedShapeKind,
             strokeColorHex = shapeColorHex,
@@ -536,7 +556,7 @@ fun InkCanvasView(
           )
         }
 
-        isTextBoxMode && !mediaLayer.isLocked && mediaLayer.isVisible -> {
+        isTextBoxMode && !hasFloatingSelection && !mediaLayer.isLocked && mediaLayer.isVisible -> {
           TextBoxPlacementOverlay(onTapPlace = onPlaceTextBox)
         }
 
@@ -582,16 +602,42 @@ fun InkCanvasView(
             )
           } else if (!hasFloatingSelection) {
             // Only attach Wet Ink when user hasn't selected a floating media item (keeps dragging super responsive!)
-            key(cacheGen) {
-              InProgressStrokes(
-                defaultBrush = currentBrush,
-                nextBrush = { currentOnGetNextBrush() },
-                textureBitmapStore = textureStore,
-                onStrokesFinished = { finished ->
-                  pendingStrokes = pendingStrokes + finished.map { it to strokes }
-                  currentOnStrokesFinished(finished)
+            // Also include a lightweight non-consuming long-press fallback to quickly select placed objects in pen mode.
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                  awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val startPos = down.position
+                    val completedOrCancelled = withTimeoutOrNull(480L) {
+                      while (true) {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull true
+                        if (!change.pressed) return@withTimeoutOrNull true
+                        val dist = hypot(change.position.x - startPos.x, change.position.y - startPos.y)
+                        if (dist > 14f) return@withTimeoutOrNull true
+                      }
+                    }
+                    if (completedOrCancelled == null) {
+                      if (currentOnLongPressSelectAt(startPos)) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                      }
+                    }
+                  }
                 },
-              )
+            ) {
+              key(cacheGen) {
+                InProgressStrokes(
+                  defaultBrush = currentBrush,
+                  nextBrush = { currentOnGetNextBrush() },
+                  textureBitmapStore = textureStore,
+                  onStrokesFinished = { finished ->
+                    pendingStrokes = pendingStrokes + finished.map { it to strokes }
+                    currentOnStrokesFinished(finished)
+                  },
+                )
+              }
             }
           }
         }

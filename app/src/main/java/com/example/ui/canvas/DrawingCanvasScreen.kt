@@ -375,10 +375,12 @@ fun DrawingCanvasScreen(
         onStartEditingTextBox = viewModel::startEditingTextBox,
         onMoveResizeTextBox = viewModel::moveResizeTextBox,
         onUpdateTextBoxStyle = viewModel::updateTextBoxStyle,
+        onDuplicateTextBox = viewModel::duplicateTextBox,
         onDeleteTextBox = viewModel::deleteTextBox,
         onSelectImage = viewModel::selectImage,
         onMoveResizeImage = viewModel::moveResizeImage,
         onToggleImageBehindInk = viewModel::toggleImageBehindInk,
+        onDuplicateImage = viewModel::duplicateCanvasImage,
         onDeleteImage = viewModel::deleteCanvasImage,
         onCommitShape = viewModel::commitShape,
         onSelectShape = viewModel::selectShape,
@@ -387,15 +389,18 @@ fun DrawingCanvasScreen(
         onOpenShapeStyle = viewModel::openShapeStyleEditor,
         onSpawnChildNode = viewModel::spawnChildNodeFromShape,
         onStyleSelectedShape = viewModel::openStyleForLassoSelection,
+        onDuplicateShape = viewModel::duplicateShape,
         onDeleteShape = viewModel::deleteShape,
         onSelectTable = viewModel::selectTable,
         onMoveResizeTable = viewModel::moveResizeTable,
         onUpdateTable = viewModel::updateTable,
+        onDuplicateTable = viewModel::duplicateTable,
         onDeleteTable = viewModel::deleteTable,
         onSelectVideo = viewModel::selectVideo,
         onPlayVideo = viewModel::playVideo,
         onMoveResizeVideo = viewModel::moveResizeVideo,
         onDeleteVideo = viewModel::deleteVideo,
+        onLongPressSelectAt = viewModel::selectTopObjectAt,
         onCanvasSizeMeasured = viewModel::onCanvasSizeMeasured,
         modifier = Modifier.fillMaxSize(),
       )
@@ -1878,11 +1883,17 @@ fun DrawingCanvasScreen(
         append(transcripts.joinToString("\n"))
       }
     }
+    val isParentCategoryLocked =
+      metadataBundle.note?.categoryId?.let { catId ->
+        com.example.data.model.CategoryHierarchyHelper
+          .breadcrumbPath(catId, metadataBundle.allCategories)
+          .any { it.isLocked }
+      } == true
     InfographicStudioDialog(
       noteId = uiState.noteId,
       noteTitle = uiState.title.ifBlank { "Untitled Note" },
       noteText = combinedNoteText,
-      isLockedNote = uiState.isLocked || metadataBundle.note?.isLocked == true,
+      isLockedNote = uiState.isLocked || metadataBundle.note?.isLocked == true || isParentCategoryLocked,
       preferredLanguageName = AppLanguage.fromCode(appLanguageCode).aiLanguageLabel,
       geminiAiService = viewModel.aiService,
       noteRepository = noteRepository,

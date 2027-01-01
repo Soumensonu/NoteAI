@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
@@ -137,6 +139,8 @@ fun RichBlockRow(
   onRemoveLink: (RichSpanStyle) -> Unit,
   onJumpToBlockId: (String) -> Unit,
   onPlayVideo: (RichBlock) -> Unit,
+  onExpandImage: (RichBlock) -> Unit = {},
+  onExpandMindMap: (RichBlock) -> Unit = {},
   onOpenPdf: (RichBlock) -> Unit,
   pendingCursorJump: Int? = null,
   onConsumeCursorJump: () -> Unit = {},
@@ -207,7 +211,12 @@ fun RichBlockRow(
           }
 
           RichBlockType.IMAGE -> {
-            RichImageBlock(block = block, palette = palette)
+            RichImageBlock(
+              block = block,
+              isEditing = isEditing,
+              palette = palette,
+              onExpand = { onExpandImage(block) },
+            )
           }
 
           RichBlockType.VIDEO -> {
@@ -263,6 +272,7 @@ fun RichBlockRow(
               data = block.mindMap ?: com.example.data.model.MindMapEngine.defaultMindMap(),
               isEditing = isEditing,
               viewportHeight = 320.dp,
+              onExpand = { onExpandMindMap(block) },
               onUpdate = onUpdateMindMap,
             )
           }
@@ -872,7 +882,12 @@ private fun RichMcqBlock(
 }
 
 @Composable
-private fun RichImageBlock(block: RichBlock, palette: RichPagePalette) {
+private fun RichImageBlock(
+  block: RichBlock,
+  isEditing: Boolean,
+  palette: RichPagePalette,
+  onExpand: () -> Unit,
+) {
   var bitmap by remember(block.mediaPath) { mutableStateOf<Bitmap?>(null) }
   LaunchedEffect(block.mediaPath) {
     val path = block.mediaPath ?: return@LaunchedEffect
@@ -881,16 +896,32 @@ private fun RichImageBlock(block: RichBlock, palette: RichPagePalette) {
   Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     val bmp = bitmap
     if (bmp != null) {
-      Image(
-        bitmap = bmp.asImageBitmap(),
-        contentDescription = block.mediaTitle.ifBlank { "Embedded image" },
-        contentScale = ContentScale.Crop,
+      Box(
         modifier = Modifier
           .fillMaxWidth()
           .height(220.dp)
           .clip(RoundedCornerShape(14.dp))
-          .border(1.dp, palette.border, RoundedCornerShape(14.dp)),
-      )
+          .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+          .pointerInput(block.id, isEditing) {
+            detectTapGestures(
+              onTap = { if (!isEditing) onExpand() },
+              onDoubleTap = { if (isEditing) onExpand() },
+            )
+          },
+      ) {
+        Image(
+          bitmap = bmp.asImageBitmap(),
+          contentDescription = block.mediaTitle.ifBlank { "Embedded image" },
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.matchParentSize(),
+        )
+        GlassmorphicExpandButton(
+          onClick = onExpand,
+          contentDescription = "Expand image full screen",
+          testTag = "rich_image_expand_${block.id}",
+          modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+        )
+      }
     } else {
       Surface(
         shape = RoundedCornerShape(14.dp),
@@ -951,6 +982,12 @@ private fun RichVideoBlock(
     ) {
       Icon(Icons.Outlined.PlayArrow, contentDescription = "Play video", tint = Color.White, modifier = Modifier.size(30.dp))
     }
+    GlassmorphicExpandButton(
+      onClick = onPlay,
+      contentDescription = "Open video full screen",
+      testTag = "rich_video_expand_${block.id}",
+      modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
+    )
     Surface(
       shape = RoundedCornerShape(8.dp),
       color = Color.Black.copy(alpha = 0.65f),

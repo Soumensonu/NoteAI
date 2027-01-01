@@ -793,9 +793,18 @@ class DrawingViewModel(
     _uiState.update {
       it.copy(
         isTextBoxMode = false,
+        isShapeMode = false,
+        isLassoMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+        isPointerMode = false,
+        lassoSelection = LassoSelectionState(),
         selectedTextBoxId = newBox.id,
         editingTextBoxId = newBox.id,
         selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
       )
     }
     persistCanvasMeta()
@@ -807,8 +816,37 @@ class DrawingViewModel(
         selectedTextBoxId = id,
         editingTextBoxId = if (it.editingTextBoxId == id) id else null,
         selectedImageId = if (id != null) null else it.selectedImageId,
+        selectedShapeId = if (id != null) null else it.selectedShapeId,
+        selectedTableId = if (id != null) null else it.selectedTableId,
+        selectedVideoId = if (id != null) null else it.selectedVideoId,
+        lassoSelection = if (id != null) LassoSelectionState() else it.lassoSelection,
       )
     }
+  }
+
+  fun duplicateTextBox(id: String) {
+    val state = _uiState.value
+    val src = state.textBoxes.firstOrNull { it.id == id } ?: return
+    val copy = src.copy(id = UUID.randomUUID().toString(), x = src.x + 32f, y = src.y + 32f)
+    pushSnapshot(textBoxes = state.textBoxes + copy)
+    _uiState.update {
+      it.copy(
+        selectedTextBoxId = copy.id,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+        isShapeMode = false,
+        isLassoMode = false,
+        isTextBoxMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+        isPointerMode = false,
+        lassoSelection = LassoSelectionState(),
+      )
+    }
+    persistCanvasMeta()
   }
 
   fun startEditingTextBox(id: String?) {
@@ -889,9 +927,16 @@ class DrawingViewModel(
         selectedImageId = newImg.id,
         selectedTextBoxId = null,
         editingTextBoxId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
         isTextBoxMode = false,
+        isShapeMode = false,
+        isLassoMode = false,
         isTapeMode = false,
         isEraserMode = false,
+        isPointerMode = false,
+        lassoSelection = LassoSelectionState(),
       )
     }
     persistCanvasMeta()
@@ -903,8 +948,37 @@ class DrawingViewModel(
         selectedImageId = id,
         selectedTextBoxId = if (id != null) null else it.selectedTextBoxId,
         editingTextBoxId = if (id != null) null else it.editingTextBoxId,
+        selectedShapeId = if (id != null) null else it.selectedShapeId,
+        selectedTableId = if (id != null) null else it.selectedTableId,
+        selectedVideoId = if (id != null) null else it.selectedVideoId,
+        lassoSelection = if (id != null) LassoSelectionState() else it.lassoSelection,
       )
     }
+  }
+
+  fun duplicateCanvasImage(id: String) {
+    val state = _uiState.value
+    val src = state.canvasImages.firstOrNull { it.id == id } ?: return
+    val copy = src.copy(id = UUID.randomUUID().toString(), x = src.x + 32f, y = src.y + 32f)
+    pushSnapshot(images = state.canvasImages + copy)
+    _uiState.update {
+      it.copy(
+        selectedImageId = copy.id,
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedShapeId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+        isShapeMode = false,
+        isLassoMode = false,
+        isTextBoxMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+        isPointerMode = false,
+        lassoSelection = LassoSelectionState(),
+      )
+    }
+    persistCanvasMeta()
   }
 
   fun moveResizeImage(
@@ -1112,6 +1186,14 @@ class DrawingViewModel(
     pushSnapshot(shapes = nextShapes)
     _uiState.update {
       it.copy(
+        isShapeMode = false,
+        isLassoMode = false,
+        isTextBoxMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+        isPointerMode = false,
+        editingTextBoxId = null,
+        lassoSelection = LassoSelectionState(),
         selectedShapeId = shape.id,
         selectedTextBoxId = null,
         selectedImageId = null,
@@ -1127,11 +1209,38 @@ class DrawingViewModel(
       it.copy(
         selectedShapeId = id,
         selectedTextBoxId = if (id != null) null else it.selectedTextBoxId,
+        editingTextBoxId = if (id != null) null else it.editingTextBoxId,
         selectedImageId = if (id != null) null else it.selectedImageId,
         selectedTableId = if (id != null) null else it.selectedTableId,
         selectedVideoId = if (id != null) null else it.selectedVideoId,
+        lassoSelection = if (id != null) LassoSelectionState() else it.lassoSelection,
       )
     }
+  }
+
+  fun duplicateShape(id: String) {
+    val state = _uiState.value
+    val src = state.shapes.firstOrNull { it.id == id } ?: return
+    val copy = src.copy(id = UUID.randomUUID().toString(), x = src.x + 32f, y = src.y + 32f)
+    pushSnapshot(shapes = state.shapes + copy)
+    _uiState.update {
+      it.copy(
+        selectedShapeId = copy.id,
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedTableId = null,
+        selectedVideoId = null,
+        isShapeMode = false,
+        isLassoMode = false,
+        isTextBoxMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+        isPointerMode = false,
+        lassoSelection = LassoSelectionState(),
+      )
+    }
+    persistCanvasMeta()
   }
 
   fun moveResizeShape(id: String, x: Float, y: Float, w: Float, h: Float, commit: Boolean) {
@@ -1260,7 +1369,7 @@ class DrawingViewModel(
       width = connW,
       height = connH,
       reversedX = connEndX < connStartX,
-      reversedY = connEndY > connStartY,
+      reversedY = connEndY < connStartY,
       layerId = parent.layerId,
       parentNodeId = parent.id,
       arrowMode = if (isFlowchart) com.example.data.model.ConnectorArrowMode.END else com.example.data.model.ConnectorArrowMode.NONE,
@@ -1482,7 +1591,156 @@ class DrawingViewModel(
     }
   }
 
+  /**
+   * Selects the topmost unlocked, visible floating object under [point].
+   * Used by both single-tap selection and long-press fallback while in drawing mode.
+   */
+  fun selectTopObjectAt(point: Offset): Boolean {
+    val state = _uiState.value
+    val unlockedVisibleLayers = state.layers.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
+
+    val hitText = state.textBoxes.lastOrNull { tb ->
+      tb.layerId in unlockedVisibleLayers &&
+        Rect(tb.x, tb.y, tb.x + tb.width, tb.y + tb.height).inflate(20f).contains(point)
+    }
+    if (hitText != null) {
+      _uiState.update {
+        it.copy(
+          selectedTextBoxId = hitText.id,
+          editingTextBoxId = null,
+          selectedImageId = null,
+          selectedShapeId = null,
+          selectedTableId = null,
+          selectedVideoId = null,
+          isLassoMode = false,
+          isShapeMode = false,
+          isTextBoxMode = false,
+          lassoSelection = LassoSelectionState(),
+        )
+      }
+      return true
+    }
+
+    val hitTbl = state.tables.lastOrNull { tbl ->
+      tbl.layerId in unlockedVisibleLayers &&
+        Rect(tbl.x, tbl.y, tbl.x + tbl.width, tbl.y + tbl.height).inflate(14f).contains(point)
+    }
+    if (hitTbl != null) {
+      _uiState.update {
+        it.copy(
+          selectedTableId = hitTbl.id,
+          selectedTextBoxId = null,
+          editingTextBoxId = null,
+          selectedImageId = null,
+          selectedShapeId = null,
+          selectedVideoId = null,
+          isLassoMode = false,
+          isShapeMode = false,
+          isTextBoxMode = false,
+          lassoSelection = LassoSelectionState(),
+        )
+      }
+      return true
+    }
+
+    val hitVid = state.videos.lastOrNull { v ->
+      v.layerId in unlockedVisibleLayers &&
+        Rect(v.x, v.y, v.x + v.width, v.y + v.height).inflate(14f).contains(point)
+    }
+    if (hitVid != null) {
+      _uiState.update {
+        it.copy(
+          selectedVideoId = hitVid.id,
+          selectedTextBoxId = null,
+          editingTextBoxId = null,
+          selectedImageId = null,
+          selectedShapeId = null,
+          selectedTableId = null,
+          isLassoMode = false,
+          isShapeMode = false,
+          isTextBoxMode = false,
+          lassoSelection = LassoSelectionState(),
+        )
+      }
+      return true
+    }
+
+    val hitFrontImg = state.canvasImages.lastOrNull { img ->
+      !img.behindInk &&
+        img.layerId in unlockedVisibleLayers &&
+        Rect(img.x, img.y, img.x + img.width, img.y + img.height).inflate(12f).contains(point)
+    }
+    if (hitFrontImg != null) {
+      _uiState.update {
+        it.copy(
+          selectedImageId = hitFrontImg.id,
+          selectedTextBoxId = null,
+          editingTextBoxId = null,
+          selectedShapeId = null,
+          selectedTableId = null,
+          selectedVideoId = null,
+          isLassoMode = false,
+          isShapeMode = false,
+          isTextBoxMode = false,
+          lassoSelection = LassoSelectionState(),
+        )
+      }
+      return true
+    }
+
+    val hitShape = state.shapes.lastOrNull { sh ->
+      sh.layerId in unlockedVisibleLayers &&
+        CanvasInfographicShapes.isPointNearCanvasShape(point.x, point.y, sh, tolerance = 36f)
+    }
+    if (hitShape != null) {
+      _uiState.update {
+        it.copy(
+          selectedShapeId = hitShape.id,
+          selectedTextBoxId = null,
+          editingTextBoxId = null,
+          selectedImageId = null,
+          selectedTableId = null,
+          selectedVideoId = null,
+          isLassoMode = false,
+          isShapeMode = false,
+          isTextBoxMode = false,
+          lassoSelection = LassoSelectionState(),
+        )
+      }
+      return true
+    }
+
+    val hitBackImg = state.canvasImages.lastOrNull { img ->
+      img.behindInk &&
+        img.layerId in unlockedVisibleLayers &&
+        Rect(img.x, img.y, img.x + img.width, img.y + img.height).inflate(12f).contains(point)
+    }
+    if (hitBackImg != null) {
+      _uiState.update {
+        it.copy(
+          selectedImageId = hitBackImg.id,
+          selectedTextBoxId = null,
+          editingTextBoxId = null,
+          selectedShapeId = null,
+          selectedTableId = null,
+          selectedVideoId = null,
+          isLassoMode = false,
+          isShapeMode = false,
+          isTextBoxMode = false,
+          lassoSelection = LassoSelectionState(),
+        )
+      }
+      return true
+    }
+
+    return false
+  }
+
   fun performTapSelection(point: Offset, additive: Boolean) {
+    if (!additive && selectTopObjectAt(point)) {
+      return
+    }
+
     val state = _uiState.value
     val unlockedVisibleLayers = state.layers.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
     val prev = if (additive) state.lassoSelection else LassoSelectionState()
@@ -1492,42 +1750,42 @@ class DrawingViewModel(
     val imgIds = prev.imageIds.toMutableSet()
     val tblIds = prev.tableIds.toMutableSet()
 
-    // Hit-test priority: TextBox -> Image -> Table -> Shape -> Stroke
+    // Additive multi-select or ink-stroke hit-testing
     val hitText = state.textBoxes.lastOrNull { tb ->
       tb.layerId in unlockedVisibleLayers &&
-        Rect(tb.x, tb.y, tb.x + tb.width, tb.y + tb.height).inflate(10f).contains(point)
+        Rect(tb.x, tb.y, tb.x + tb.width, tb.y + tb.height).inflate(18f).contains(point)
     }
     if (hitText != null) {
       if (additive && hitText.id in textIds) textIds.remove(hitText.id) else textIds.add(hitText.id)
     } else {
       val hitImg = state.canvasImages.lastOrNull { img ->
         img.layerId in unlockedVisibleLayers &&
-          Rect(img.x, img.y, img.x + img.width, img.y + img.height).inflate(8f).contains(point)
+          Rect(img.x, img.y, img.x + img.width, img.y + img.height).inflate(12f).contains(point)
       }
       if (hitImg != null) {
         if (additive && hitImg.id in imgIds) imgIds.remove(hitImg.id) else imgIds.add(hitImg.id)
       } else {
         val hitTbl = state.tables.lastOrNull { tbl ->
           tbl.layerId in unlockedVisibleLayers &&
-            Rect(tbl.x, tbl.y, tbl.x + tbl.width, tbl.y + tbl.height).inflate(8f).contains(point)
+            Rect(tbl.x, tbl.y, tbl.x + tbl.width, tbl.y + tbl.height).inflate(12f).contains(point)
         }
         if (hitTbl != null) {
           if (additive && hitTbl.id in tblIds) tblIds.remove(hitTbl.id) else tblIds.add(hitTbl.id)
         } else {
           val hitShape = state.shapes.lastOrNull { sh ->
             sh.layerId in unlockedVisibleLayers &&
-              Rect(sh.x, sh.y, sh.x + sh.width, sh.y + sh.height).inflate(14f).contains(point)
+              CanvasInfographicShapes.isPointNearCanvasShape(point.x, point.y, sh, tolerance = 36f)
           }
           if (hitShape != null) {
             if (additive && hitShape.id in shapeIds) shapeIds.remove(hitShape.id) else shapeIds.add(hitShape.id)
           } else {
             var bestIdx = -1
-            var bestDist = 28f
+            var bestDist = 30f
             state.strokes.forEachIndexed { idx, stroke ->
               val lid = strokeLayers[stroke] ?: CanvasLayerMeta.DEFAULT_INK_LAYER_ID
               if (lid !in unlockedVisibleLayers) return@forEachIndexed
               val b = strokeBounds(stroke) ?: return@forEachIndexed
-              if (!b.inflate(32f).contains(point)) return@forEachIndexed
+              if (!b.inflate(34f).contains(point)) return@forEachIndexed
               val d = distanceToStroke(point, stroke)
               if (d < bestDist) {
                 bestDist = d
@@ -2256,11 +2514,38 @@ class DrawingViewModel(
       it.copy(
         selectedTableId = id,
         selectedTextBoxId = if (id != null) null else it.selectedTextBoxId,
+        editingTextBoxId = if (id != null) null else it.editingTextBoxId,
         selectedImageId = if (id != null) null else it.selectedImageId,
         selectedShapeId = if (id != null) null else it.selectedShapeId,
         selectedVideoId = if (id != null) null else it.selectedVideoId,
+        lassoSelection = if (id != null) LassoSelectionState() else it.lassoSelection,
       )
     }
+  }
+
+  fun duplicateTable(id: String) {
+    val state = _uiState.value
+    val src = state.tables.firstOrNull { it.id == id } ?: return
+    val copy = src.copy(id = UUID.randomUUID().toString(), x = src.x + 32f, y = src.y + 32f)
+    pushSnapshot(tables = state.tables + copy)
+    _uiState.update {
+      it.copy(
+        selectedTableId = copy.id,
+        selectedTextBoxId = null,
+        editingTextBoxId = null,
+        selectedImageId = null,
+        selectedShapeId = null,
+        selectedVideoId = null,
+        isShapeMode = false,
+        isLassoMode = false,
+        isTextBoxMode = false,
+        isTapeMode = false,
+        isEraserMode = false,
+        isPointerMode = false,
+        lassoSelection = LassoSelectionState(),
+      )
+    }
+    persistCanvasMeta()
   }
 
   fun moveResizeTable(id: String, x: Float, y: Float, w: Float, h: Float, commit: Boolean) {
@@ -2331,9 +2616,11 @@ class DrawingViewModel(
       it.copy(
         selectedVideoId = id,
         selectedTextBoxId = if (id != null) null else it.selectedTextBoxId,
+        editingTextBoxId = if (id != null) null else it.editingTextBoxId,
         selectedImageId = if (id != null) null else it.selectedImageId,
         selectedShapeId = if (id != null) null else it.selectedShapeId,
         selectedTableId = if (id != null) null else it.selectedTableId,
+        lassoSelection = if (id != null) LassoSelectionState() else it.lassoSelection,
       )
     }
   }

@@ -35,6 +35,30 @@ import kotlinx.coroutines.withContext
 object InfographicPngRenderer {
 
   private const val EXPORT_WIDTH = 1080
+  private const val MAX_SAFE_EXPORT_HEIGHT = 6400
+
+  private data class MeasuredCard(
+    val titleSl: StaticLayout,
+    val bodySl: StaticLayout,
+    val height: Float,
+  )
+
+  private data class MeasuredHierarchyRow(
+    val verbSl: StaticLayout,
+    val titleSl: StaticLayout,
+    val bodySl: StaticLayout,
+    val height: Float,
+    val boxWidth: Float,
+    val sideX: Float,
+    val sideWidth: Float,
+  )
+
+  private data class MeasuredMatrixCell(
+    val labelWidth: Float,
+    val titleSl: StaticLayout?,
+    val bodySl: StaticLayout?,
+    val height: Float,
+  )
 
   private fun parseC(hex: String, fallback: Int): Int =
     try { Color.parseColor(hex) } catch (_: Exception) { fallback }
@@ -51,9 +75,23 @@ object InfographicPngRenderer {
     StaticLayout.Builder
       .obtain(text, 0, text.length, paint, width.coerceAtLeast(24))
       .setAlignment(align)
-      .setLineSpacing(4f, 1.18f)
-      .setIncludePad(false)
+      .setLineSpacing(5f, 1.22f)
+      .setIncludePad(true)
       .build()
+
+  private fun measureCard(
+    card: com.example.data.model.InfographicCardItem,
+    colW: Float,
+    titleTp: TextPaint,
+    bodyTp: TextPaint,
+    minHeight: Float,
+  ): MeasuredCard {
+    val contentW = (colW - 44f).toInt().coerceAtLeast(24)
+    val tSl = staticLayout("${card.emoji} ${card.title}", titleTp, contentW)
+    val bSl = staticLayout(card.bullets.joinToString("\n") { "• $it" }, bodyTp, contentW)
+    val h = (78f + tSl.height + 14f + bSl.height + 28f).coerceAtLeast(minHeight)
+    return MeasuredCard(titleSl = tSl, bodySl = bSl, height = h)
+  }
 
   suspend fun renderAndSharePng(
     context: Context,
@@ -92,25 +130,114 @@ object InfographicPngRenderer {
     val pad = 56f
     val innerW = w - pad * 2f
 
-    // Measure height dynamically based on template
     val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textMain; textSize = 52f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
     val subTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textSub; textSize = 26f }
     val titleSl = staticLayout(data.title, titleTp, innerW.toInt(), Layout.Alignment.ALIGN_CENTER)
     val subSl = staticLayout(data.subtitle, subTp, innerW.toInt(), Layout.Alignment.ALIGN_CENTER)
-    val headerH = 90f + titleSl.height + subSl.height + 44f
-    val footerH = if (data.showWatermark && data.watermarkText.isNotBlank()) 96f else 48f
+    val headerH = 72f + titleSl.height + 16f + subSl.height + 46f
+    val footerH = if (data.showWatermark && data.watermarkText.isNotBlank()) 104f else 56f
 
-    val bodyH = when (data.template) {
-      InfographicTemplate.DARK_NEON_CARDS -> 190f + ((cards.size + 1) / 2) * 290f + 40f
-      InfographicTemplate.BENTO_CHEAT_SHEET -> {
-        val rows = (cards.size + 1) / 2
-        rows * 310f + (rows - 1).coerceAtLeast(0) * 28f + 40f
+    // Shared card text paints used for BOTH measurement and rendering
+    val cardTitleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textMain; textSize = 27f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+    val cardBodyTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textSub; textSize = 21f }
+
+    // Pre-measure template layouts dynamically so titles/bullets (and Indic scripts) never clip
+    val colGap = 28f
+    val colW = (innerW - colGap) / 2f
+    val hexR = 90f
+
+    var measuredNeonCards: List<MeasuredCard> = emptyList()
+    var neonRowHeights: List<Float> = emptyList()
+
+    var measuredBentoCards: List<MeasuredCard> = emptyList()
+    var bentoRowHeights: List<Float> = emptyList()
+
+    var measuredHierarchyRows: List<MeasuredHierarchyRow> = emptyList()
+    val hierarchyArrowGap = 36f
+
+    var measuredMatrixCells: List<MeasuredMatrixCell> = emptyList()
+    var matrixRowHeights: List<Float> = emptyList()
+
+    val bodyH: Float = when (data.template) {
+      InfographicTemplate.DARK_NEON_CARDS -> {
+        measuredNeonCards = cards.map { measureCard(it, colW, cardTitleTp, cardBodyTp, minHeight = 256f) }
+        val rowCount = (measuredNeonCards.size + 1) / 2
+        neonRowHeights = (0 until rowCount).map { r ->
+          val left = measuredNeonCards[r * 2].height
+          val right = measuredNeonCards.getOrNull(r * 2 + 1)?.height ?: 0f
+          max(left, right)
+        }
+        val rowGap = 32f
+        val rowsSum = neonRowHeights.sum() + (rowCount - 1).coerceAtLeast(0) * rowGap
+        (hexR * 2f + 42f) + rowsSum + 36f
       }
-      InfographicTemplate.HIERARCHY_3D -> cards.size * 188f + 60f
-      InfographicTemplate.MATRIX_2X2 -> 920f
+      InfographicTemplate.BENTO_CHEAT_SHEET -> {
+        measuredBentoCards = cards.map { measureCard(it, colW, cardTitleTp, cardBodyTp, minHeight = 308f) }
+        val rowCount = (measuredBentoCards.size + 1) / 2
+        bentoRowHeights = (0 until rowCount).map { r ->
+          val left = measuredBentoCards[r * 2].height
+          val right = measuredBentoCards.getOrNull(r * 2 + 1)?.height ?: 0f
+          max(left, right)
+        }
+        val rowGap = 28f
+        bentoRowHeights.sum() + (rowCount - 1).coerceAtLeast(0) * rowGap + 32f
+      }
+      InfographicTemplate.HIERARCHY_3D -> {
+        val revCards = cards.reversed()
+        val verbTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 26f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val stTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textMain; textSize = 26f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val sbTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textSub; textSize = 21f }
+        val ovalH = 36f
+        measuredHierarchyRows = revCards.mapIndexed { idx, card ->
+          val shrink = idx * 24f
+          val bw = (innerW * 0.56f - shrink).coerceAtLeast(320f)
+          val sx = pad + bw + 28f
+          val sw = (w - pad - sx).coerceAtLeast(220f)
+          val vSl = staticLayout("${card.emoji} ${card.verbTag.ifBlank { card.badge }}", verbTp, (bw - 28f).toInt(), Layout.Alignment.ALIGN_CENTER)
+          val stSl = staticLayout(card.title, stTp, sw.toInt())
+          val sbSl = staticLayout(card.bullets.joinToString("\n") { "• $it" }, sbTp, sw.toInt())
+          val cylMinH = (ovalH * 1.4f + vSl.height + 36f).coerceAtLeast(148f)
+          val sideH = 18f + stSl.height + 10f + sbSl.height + 24f
+          MeasuredHierarchyRow(
+            verbSl = vSl,
+            titleSl = stSl,
+            bodySl = sbSl,
+            height = max(cylMinH, sideH),
+            boxWidth = bw,
+            sideX = sx,
+            sideWidth = sw,
+          )
+        }
+        measuredHierarchyRows.sumOf { it.height.toDouble() }.toFloat() +
+          (measuredHierarchyRows.size - 1).coerceAtLeast(0) * hierarchyArrowGap + 32f
+      }
+      InfographicTemplate.MATRIX_2X2 -> {
+        val labels = data.normalizedMatrixLabels()
+        val lblTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 23f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val tTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textMain; textSize = 30f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val bTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textSub; textSize = 24f }
+        val cellContentW = (colW - 44f).toInt().coerceAtLeast(24)
+        measuredMatrixCells = (0 until 4).map { i ->
+          val card = cards.getOrNull(i)
+          val lblW = (lblTp.measureText(labels[i].take(18)) + 44f).coerceIn(198f, colW - 44f)
+          if (card != null) {
+            val tSl = staticLayout("${card.emoji} ${card.title}", tTp, cellContentW)
+            val bSl = staticLayout(card.bullets.joinToString("\n") { "• $it" }, bTp, cellContentW)
+            val h = (98f + tSl.height + 18f + bSl.height + 32f).coerceAtLeast(416f)
+            MeasuredMatrixCell(labelWidth = lblW, titleSl = tSl, bodySl = bSl, height = h)
+          } else {
+            MeasuredMatrixCell(labelWidth = lblW, titleSl = null, bodySl = null, height = 416f)
+          }
+        }
+        val row0H = max(measuredMatrixCells[0].height, measuredMatrixCells[1].height)
+        val row1H = max(measuredMatrixCells[2].height, measuredMatrixCells[3].height)
+        matrixRowHeights = listOf(row0H, row1H)
+        row0H + colGap + row1H + 36f
+      }
     }
 
-    val totalH = (headerH + bodyH + footerH).toInt().coerceIn(1080, 3200)
+    val requiredH = kotlin.math.ceil((headerH + bodyH + footerH).toDouble()).toInt()
+    val totalH = requiredH.coerceIn(1080, MAX_SAFE_EXPORT_HEIGHT)
     val bmp = createBitmap(w, totalH, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
 
@@ -140,7 +267,6 @@ object InfographicPngRenderer {
     // Template Bodies
     when (data.template) {
       InfographicTemplate.DARK_NEON_CARDS -> {
-        val hexR = 90f
         val cx = w / 2f
         val hexCy = cursorY + 86f
         val hexPath = Path()
@@ -158,66 +284,68 @@ object InfographicPngRenderer {
         val badgeSl = staticLayout("${cards.size}\nIDEAS", badgeTp, 120, Layout.Alignment.ALIGN_CENTER)
         c.withSave { translate(cx - 60f, hexCy - badgeSl.height / 2f); badgeSl.draw(this) }
 
-        val gridTop = hexCy + hexR + 46f
-        val colGap = 28f
-        val colW = (innerW - colGap) / 2f
+        val rowGap = 32f
         val dashedP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
           color = withAlpha(p1, 0.55f)
           style = Paint.Style.STROKE
           strokeWidth = 3f
           pathEffect = DashPathEffect(floatArrayOf(10f, 10f), 0f)
         }
-        cards.forEachIndexed { idx, card ->
-          val row = idx / 2
-          val col = idx % 2
-          val x = pad + col * (colW + colGap)
-          val y = gridTop + row * 288f
-          val cardH = 256f
-          val accent = accents[idx % accents.size]
-          if (row == 0) {
-            c.drawLine(cx, hexCy + hexR, x + colW / 2f, y, dashedP)
+        var rowY = hexCy + hexR + 46f
+        neonRowHeights.forEachIndexed { row, rowH ->
+          for (col in 0..1) {
+            val idx = row * 2 + col
+            val card = cards.getOrNull(idx) ?: continue
+            val mc = measuredNeonCards[idx]
+            val x = pad + col * (colW + colGap)
+            val accent = accents[idx % accents.size]
+            if (row == 0) {
+              c.drawLine(cx, hexCy + hexR, x + colW / 2f, rowY, dashedP)
+            }
+            val rf = RectF(x, rowY, x + colW, rowY + rowH)
+            c.drawRoundRect(rf, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+              shader = LinearGradient(x, rowY, x + colW, rowY + rowH, withAlpha(accent, if (theme.isDark) 0.25f else 0.12f), surface, Shader.TileMode.CLAMP)
+            })
+            c.drawRoundRect(rf, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+              color = accent
+              style = Paint.Style.STROKE
+              strokeWidth = 3f
+            })
+            drawCardContent(c, x, rowY, colW, card, mc, accent)
           }
-          val rf = RectF(x, y, x + colW, y + cardH)
-          c.drawRoundRect(rf, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(x, y, x + colW, y + cardH, withAlpha(accent, if (theme.isDark) 0.25f else 0.12f), surface, Shader.TileMode.CLAMP)
-          })
-          c.drawRoundRect(rf, 36f, 36f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accent
-            style = Paint.Style.STROKE
-            strokeWidth = 3f
-          })
-          drawCardContent(c, x, y, colW, cardH, card, accent, textMain, textSub)
+          rowY += rowH + rowGap
         }
       }
 
       InfographicTemplate.BENTO_CHEAT_SHEET -> {
-        val colGap = 28f
-        val colW = (innerW - colGap) / 2f
-        cards.forEachIndexed { idx, card ->
-          val row = idx / 2
-          val col = idx % 2
-          val x = pad + col * (colW + colGap)
-          val y = cursorY + row * 336f
-          val cardH = 308f
-          val accent = accents[idx % accents.size]
-          c.drawRoundRect(RectF(x, y + 6f, x + colW, y + cardH + 6f), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(42, 0, 0, 0) })
-          c.drawRoundRect(RectF(x, y, x + colW, y + cardH), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surface })
-          c.drawRoundRect(RectF(x, y, x + colW, y + cardH), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(accent, 0.55f); style = Paint.Style.STROKE; strokeWidth = 2.5f })
-          drawCardContent(c, x, y, colW, cardH, card, accent, textMain, textSub)
+        val rowGap = 28f
+        var rowY = cursorY
+        bentoRowHeights.forEachIndexed { row, rowH ->
+          for (col in 0..1) {
+            val idx = row * 2 + col
+            val card = cards.getOrNull(idx) ?: continue
+            val mc = measuredBentoCards[idx]
+            val x = pad + col * (colW + colGap)
+            val accent = accents[idx % accents.size]
+            c.drawRoundRect(RectF(x, rowY + 6f, x + colW, rowY + rowH + 6f), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(42, 0, 0, 0) })
+            c.drawRoundRect(RectF(x, rowY, x + colW, rowY + rowH), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surface })
+            c.drawRoundRect(RectF(x, rowY, x + colW, rowY + rowH), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(accent, 0.55f); style = Paint.Style.STROKE; strokeWidth = 2.5f })
+            drawCardContent(c, x, rowY, colW, card, mc, accent)
+          }
+          rowY += rowH + rowGap
         }
       }
 
       InfographicTemplate.HIERARCHY_3D -> {
         val revCards = cards.reversed()
-        revCards.forEachIndexed { idx, card ->
+        val ovalH = 36f
+        var y = cursorY
+        measuredHierarchyRows.forEachIndexed { idx, mr ->
           val origIdx = cards.size - 1 - idx
           val accent = accents[origIdx % accents.size]
-          val shrink = idx * 24f
-          val bw = (innerW * 0.56f - shrink).coerceAtLeast(320f)
+          val bw = mr.boxWidth
+          val bh = mr.height
           val x = pad
-          val y = cursorY + idx * 184f
-          val bh = 148f
-          val ovalH = 36f
 
           // Cylinder body
           val bp = Path().apply {
@@ -227,65 +355,60 @@ object InfographicPngRenderer {
             lineTo(x + bw, y + ovalH / 2f)
             close()
           }
+          c.drawOval(
+            RectF(x + 2f, y + bh - ovalH + 5f, x + bw + 2f, y + bh + 5f),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(61, 0, 0, 0) },
+          )
           c.drawPath(bp, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(x, y, x + bw, y, accent, p2, Shader.TileMode.CLAMP)
           })
           c.drawOval(RectF(x, y, x + bw, y + ovalH), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(Color.WHITE, 0.25f) })
-          c.drawOval(RectF(x, y, x + bw, y + ovalH), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.5f; alpha = 100 })
+          c.drawOval(RectF(x, y, x + bw, y + ovalH), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.5f; alpha = 115 })
 
-          val verbTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 26f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-          val vSl = staticLayout("${card.emoji} ${card.verbTag.ifBlank { card.badge }}", verbTp, (bw - 28f).toInt(), Layout.Alignment.ALIGN_CENTER)
-          c.withSave { translate(x + 14f, y + ovalH * 0.7f + (bh - ovalH - vSl.height) / 2f); vSl.draw(this) }
+          c.withSave { translate(x + 14f, y + ovalH * 0.7f + (bh - ovalH - mr.verbSl.height) / 2f); mr.verbSl.draw(this) }
 
           // Side summary card
-          val sx = x + bw + 28f
-          val sw = (w - pad - sx).coerceAtLeast(220f)
-          val stTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textMain; textSize = 26f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-          val sbTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textSub; textSize = 21f }
-          val stSl = staticLayout(card.title, stTp, sw.toInt())
-          val sbSl = staticLayout(card.bullets.joinToString("\n") { "• $it" }, sbTp, sw.toInt())
-          c.withSave { translate(sx, y + 18f); stSl.draw(this) }
-          c.withSave { translate(sx, y + 26f + stSl.height); sbSl.draw(this) }
+          c.withSave { translate(mr.sideX, y + 18f); mr.titleSl.draw(this) }
+          c.withSave { translate(mr.sideX, y + 28f + mr.titleSl.height); mr.bodySl.draw(this) }
 
           // Upward arrow between stacks
           if (idx < revCards.lastIndex) {
             val ax = x + bw / 2f
             val ayTop = y + bh + 6f
-            val ayBot = y + 178f
+            val ayBot = y + bh + hierarchyArrowGap - 6f
             val ap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(textMain, 0.55f); strokeWidth = 4f; strokeCap = Paint.Cap.ROUND }
             c.drawLine(ax, ayBot, ax, ayTop, ap)
             c.drawLine(ax, ayTop, ax - 12f, ayTop + 14f, ap)
             c.drawLine(ax, ayTop, ax + 12f, ayTop + 14f, ap)
           }
+          y += bh + hierarchyArrowGap
         }
       }
 
       InfographicTemplate.MATRIX_2X2 -> {
-        val gap = 28f
-        val qw = (innerW - gap) / 2f
-        val qh = 416f
+        val gap = colGap
+        val qw = colW
         val labels = data.normalizedMatrixLabels()
-        for (i in 0 until 4) {
-          val row = i / 2
-          val col = i % 2
-          val x = pad + col * (qw + gap)
-          val y = cursorY + row * (qh + gap)
-          val accent = accents[i % accents.size]
-          val card = cards.getOrNull(i)
-          val rf = RectF(x, y, x + qw, y + qh)
-          c.drawRoundRect(rf, 30f, 30f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surface })
-          c.drawRoundRect(rf, 30f, 30f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; style = Paint.Style.STROKE; strokeWidth = 4f })
-          c.drawRoundRect(RectF(x + 22f, y + 22f, x + 220f, y + 72f), 25f, 25f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent })
-          val lblTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 23f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-          c.drawText(labels[i].take(12), x + 42f, y + 55f, lblTp)
-          if (card != null) {
-            val tTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textMain; textSize = 30f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-            val bTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textSub; textSize = 24f }
-            val tSl = staticLayout("${card.emoji} ${card.title}", tTp, (qw - 44f).toInt())
-            val bSl = staticLayout(card.bullets.joinToString("\n") { "• $it" }, bTp, (qw - 44f).toInt())
-            c.withSave { translate(x + 22f, y + 98f); tSl.draw(this) }
-            c.withSave { translate(x + 22f, y + 116f + tSl.height); bSl.draw(this) }
+        val lblTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 23f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        var rowY = cursorY
+        for (row in 0..1) {
+          val qh = matrixRowHeights[row]
+          for (col in 0..1) {
+            val i = row * 2 + col
+            val x = pad + col * (qw + gap)
+            val accent = accents[i % accents.size]
+            val mc = measuredMatrixCells[i]
+            val rf = RectF(x, rowY, x + qw, rowY + qh)
+            c.drawRoundRect(rf, 30f, 30f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surface })
+            c.drawRoundRect(rf, 30f, 30f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent; style = Paint.Style.STROKE; strokeWidth = 4f })
+            c.drawRoundRect(RectF(x + 22f, rowY + 22f, x + 22f + mc.labelWidth, rowY + 72f), 25f, 25f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent })
+            c.drawText(labels[i].take(18), x + 42f, rowY + 55f, lblTp)
+            if (mc.titleSl != null && mc.bodySl != null) {
+              c.withSave { translate(x + 22f, rowY + 98f); mc.titleSl.draw(this) }
+              c.withSave { translate(x + 22f, rowY + 116f + mc.titleSl.height); mc.bodySl.draw(this) }
+            }
           }
+          rowY += qh + gap
         }
       }
     }
@@ -298,7 +421,7 @@ object InfographicPngRenderer {
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
       }
       val wmSl = staticLayout(data.watermarkText, wmTp, innerW.toInt(), Layout.Alignment.ALIGN_CENTER)
-      c.withSave { translate(pad, totalH - 64f); wmSl.draw(this) }
+      c.withSave { translate(pad, totalH - wmSl.height - 32f); wmSl.draw(this) }
     }
 
     return bmp
@@ -309,23 +432,18 @@ object InfographicPngRenderer {
     x: Float,
     y: Float,
     w: Float,
-    h: Float,
     card: com.example.data.model.InfographicCardItem,
+    mc: MeasuredCard,
     accent: Int,
-    textMain: Int,
-    textSub: Int,
   ) {
     val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
     val badgeTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 18f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-    val bw = max(108f, badgeTp.measureText(card.badge) + 34f)
+    val badgeText = card.badge.take(18)
+    val bw = (badgeTp.measureText(badgeText) + 34f).coerceIn(108f, (w - 44f).coerceAtLeast(108f))
     c.drawRoundRect(RectF(x + 22f, y + 22f, x + 22f + bw, y + 60f), 19f, 19f, badgePaint)
-    c.drawText(card.badge.take(16), x + 39f, y + 47f, badgeTp)
+    c.drawText(badgeText, x + 39f, y + 47f, badgeTp)
 
-    val titleTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textMain; textSize = 27f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-    val bodyTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = textSub; textSize = 21f }
-    val tSl = staticLayout("${card.emoji} ${card.title}", titleTp, (w - 44f).toInt())
-    val bSl = staticLayout(card.bullets.joinToString("\n") { "• $it" }, bodyTp, (w - 44f).toInt())
-    c.withSave { translate(x + 22f, y + 78f); tSl.draw(this) }
-    c.withSave { translate(x + 22f, y + 92f + tSl.height); bSl.draw(this) }
+    c.withSave { translate(x + 22f, y + 78f); mc.titleSl.draw(this) }
+    c.withSave { translate(x + 22f, y + 92f + mc.titleSl.height); mc.bodySl.draw(this) }
   }
 }

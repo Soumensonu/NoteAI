@@ -125,6 +125,8 @@ fun InteractiveMindMapViewport(
   data: MindMapData,
   isEditing: Boolean,
   viewportHeight: Dp = 360.dp,
+  fillAvailableHeight: Boolean = false,
+  onExpand: (() -> Unit)? = null,
   onUpdate: (MindMapData) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -194,7 +196,7 @@ fun InteractiveMindMapViewport(
     border = BorderStroke(1.dp, borderColor),
     shadowElevation = if (isDark) 4.dp else 2.dp,
   ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = if (fillAvailableHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
       // Top Compact Header & Layout Switcher
       Row(
         modifier = Modifier
@@ -256,7 +258,7 @@ fun InteractiveMindMapViewport(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .height(viewportHeight)
+          .then(if (fillAvailableHeight) Modifier.weight(1f) else Modifier.height(viewportHeight))
           .clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
           .onSizeChanged { viewportSize = it }
           .pointerInput(Unit) {
@@ -513,11 +515,25 @@ fun InteractiveMindMapViewport(
           MiniMapControlChip(Icons.Outlined.ZoomIn, "Zoom in") { scale = (scale * 1.18f).coerceIn(0.38f, 2.2f) }
         }
 
+        // Translucent Top-Right Expand Button (inline Rich Page block)
+        if (onExpand != null) {
+          com.example.ui.richpage.GlassmorphicExpandButton(
+            onClick = onExpand,
+            contentDescription = "Expand mind map full screen",
+            testTag = "mindmap_expand_button",
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .padding(top = 4.dp, end = 4.dp),
+          )
+        }
+
         // Compact Floating Node Action Pill (Edit Mode)
         val selNode = selectedNodeId?.let { id -> data.nodes.firstOrNull { it.id == id } }
         androidx.compose.animation.AnimatedVisibility(
           visible = isEditing && selNode != null,
-          modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+          modifier = Modifier
+            .align(Alignment.TopCenter)
+            .padding(top = 8.dp, start = 8.dp, end = if (onExpand != null) 54.dp else 8.dp),
         ) {
           if (selNode != null) {
             val isRoot = data.rootNode()?.id == selNode.id

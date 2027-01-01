@@ -81,6 +81,7 @@ data class RichPageUiState(
   val previewMindMapData: MindMapData? = null,
   val isGeneratingMindMap: Boolean = false,
   val mindMapAiError: String? = null,
+  val pendingVaultMindMapLayout: MindMapLayoutMode? = null,
 ) {
   val wordCount: Int get() = RichPageJsonHelper.wordCount(document)
   val charCount: Int get() = RichPageJsonHelper.charCount(document)
@@ -159,11 +160,24 @@ class RichPageViewModel(
 
         // Privacy rule: never expose hidden/locked Vault notes in Hyperlink picker
         // unless the current Rich Page itself lives inside the unlocked Vault.
-        val sourceInsideVault = note.isLocked || (note.categoryId != null && note.categoryId in lockedCatIds)
+        val insideLockedCategory = note.categoryId?.let { catId ->
+          com.example.data.model.CategoryHierarchyHelper
+            .breadcrumbPath(catId, allCategories)
+            .any { it.isLocked }
+        } == true
+        val sourceInsideVault = note.isLocked || insideLockedCategory
         val linkable = allNotes.filter { candidate ->
           if (candidate.id == note.id || candidate.isTrashed) return@filter false
           if (sourceInsideVault) true
-          else !candidate.isLocked && (candidate.categoryId == null || candidate.categoryId !in lockedCatIds)
+          else {
+            val candLockedCat = candidate.categoryId?.let { cid ->
+              cid in lockedCatIds ||
+                com.example.data.model.CategoryHierarchyHelper
+                  .breadcrumbPath(cid, allCategories)
+                  .any { it.isLocked }
+            } == true
+            !candidate.isLocked && !candLockedCat
+          }
         }.sortedByDescending { it.updatedAt }
 
         val crumbs = buildBreadcrumbs(note, notesById)
@@ -548,8 +562,15 @@ class RichPageViewModel(
     dismissMindMapPreview()
   }
 
-  fun aiGenerateMindMap(layoutMode: MindMapLayoutMode = MindMapLayoutMode.MIND_MAP_RADIAL) {
+  fun aiGenerateMindMap(
+    layoutMode: MindMapLayoutMode = MindMapLayoutMode.MIND_MAP_RADIAL,
+    vaultConsentGranted: Boolean = false,
+  ) {
     val state = _uiState.value
+    if ((state.isLocked || state.isVaultProtected) && !vaultConsentGranted) {
+      _uiState.update { it.copy(pendingVaultMindMapLayout = layoutMode) }
+      return
+    }
     if (!geminiAiService.isConnected) {
       _uiState.update {
         it.copy(
@@ -613,6 +634,16 @@ class RichPageViewModel(
         _uiState.update { it.copy(previewMindMapData = parsed, isGeneratingMindMap = false, mindMapAiError = null) }
       }
     }
+  }
+
+  fun confirmVaultMindMapAi() {
+    val mode = _uiState.value.pendingVaultMindMapLayout ?: return
+    _uiState.update { it.copy(pendingVaultMindMapLayout = null) }
+    aiGenerateMindMap(layoutMode = mode, vaultConsentGranted = true)
+  }
+
+  fun dismissVaultMindMapAi() {
+    _uiState.update { it.copy(pendingVaultMindMapLayout = null) }
   }
 
   fun turnBlockInto(blockId: String, newType: RichBlockType) {

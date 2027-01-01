@@ -6,9 +6,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FlipToBack
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.Highlight
 import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
@@ -57,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -123,6 +129,7 @@ fun CanvasImagesOverlay(
   onSelectImage: (String?) -> Unit,
   onMoveResizeImage: (id: String, x: Float, y: Float, width: Float, height: Float, commitHistory: Boolean) -> Unit,
   onToggleBehindInk: (String) -> Unit,
+  onDuplicateImage: (String) -> Unit = {},
   onDeleteImage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -179,16 +186,30 @@ fun CanvasImagesOverlay(
                     }
                     .pointerInput(item.id, isLayerLocked, isInteractive, isSelected) {
                       if (isSelected) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                          liveX += pan.x
-                          liveY += pan.y
-                          if (zoom != 1f) {
-                            val newW = (liveW * zoom).coerceIn(120f, 1600f)
-                            val ratio = liveH / liveW.coerceAtLeast(1f)
-                            liveW = newW
-                            liveH = (newW * ratio).coerceIn(90f, 1600f)
+                        awaitEachGesture {
+                          awaitFirstDown(requireUnconsumed = false)
+                          var moved = false
+                          do {
+                            val event = awaitPointerEvent()
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            if (zoom != 1f || pan != Offset.Zero) {
+                              moved = true
+                              liveX += pan.x
+                              liveY += pan.y
+                              if (zoom != 1f) {
+                                val newW = (liveW * zoom).coerceIn(120f, 1600f)
+                                val ratio = liveH / liveW.coerceAtLeast(1f)
+                                liveW = newW
+                                liveH = (newW * ratio).coerceIn(90f, 1600f)
+                              }
+                              onMoveResizeImage(item.id, liveX, liveY, liveW, liveH, false)
+                              event.changes.forEach { it.consume() }
+                            }
+                          } while (event.changes.any { it.pressed })
+                          if (moved) {
+                            onMoveResizeImage(item.id, liveX, liveY, liveW, liveH, true)
                           }
-                          onMoveResizeImage(item.id, liveX, liveY, liveW, liveH, false)
                         }
                       }
                     }
@@ -220,23 +241,53 @@ fun CanvasImagesOverlay(
           }
         }
 
-        // Selected controls: quick bar above + bottom-right resize handle
+        // Selected controls: floating bar (Move, Depth, Duplicate, red Delete) + bottom-right resize handle
         if (isSelected) {
+          val showBarBelow = liveY < with(density) { 64.dp.toPx() }
           Surface(
-            modifier = Modifier.align(Alignment.TopEnd).offset(y = (-44).dp),
+            modifier = Modifier
+              .align(if (showBarBelow) Alignment.BottomEnd else Alignment.TopEnd)
+              .offset(y = if (showBarBelow) 52.dp else (-52).dp),
             shape = RoundedCornerShape(50),
-            color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.95f) else Color.White.copy(alpha = 0.96f),
+            color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f),
             contentColor = if (visuals.isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A),
-            shadowElevation = 6.dp,
+            shadowElevation = 8.dp,
             border = BorderStroke(
               1.dp,
-              Brush.horizontalGradient(listOf(Color(0xFF22D3EE).copy(alpha = 0.5f), Color(0xFF8B5CF6).copy(alpha = 0.5f))),
+              Brush.horizontalGradient(listOf(Color(0xFF22D3EE).copy(alpha = 0.55f), Color(0xFF8B5CF6).copy(alpha = 0.55f))),
             ),
           ) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 4.dp),
+              modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
             ) {
+              // Drag-to-move handle
+              Box(
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .size(48.dp)
+                  .pointerInput(item.id) {
+                    detectDragGestures(
+                      onDrag = { change, drag ->
+                        change.consume()
+                        liveX += drag.x
+                        liveY += drag.y
+                        onMoveResizeImage(item.id, liveX, liveY, liveW, liveH, false)
+                      },
+                      onDragEnd = { onMoveResizeImage(item.id, liveX, liveY, liveW, liveH, true) },
+                      onDragCancel = { onMoveResizeImage(item.id, liveX, liveY, liveW, liveH, true) },
+                    )
+                  }
+                  .testTag("canvas_image_move_${item.id}"),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.OpenWith,
+                  contentDescription = "Move image",
+                  tint = if (visuals.isDark) Color(0xFF67E8F9) else Color(0xFF0284C7),
+                  modifier = Modifier.size(18.dp),
+                )
+              }
               IconButton(
                 onClick = { onToggleBehindInk(item.id) },
                 modifier = Modifier.testTag("canvas_image_depth_${item.id}"),
@@ -249,6 +300,17 @@ fun CanvasImagesOverlay(
                 )
               }
               IconButton(
+                onClick = { onDuplicateImage(item.id) },
+                modifier = Modifier.testTag("canvas_image_duplicate_${item.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.ContentCopy,
+                  contentDescription = "Duplicate image",
+                  tint = LocalContentTint(visuals.isDark),
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+              IconButton(
                 onClick = { onDeleteImage(item.id) },
                 modifier = Modifier.testTag("canvas_image_delete_${item.id}"),
               ) {
@@ -256,7 +318,7 @@ fun CanvasImagesOverlay(
                   imageVector = Icons.Outlined.DeleteOutline,
                   contentDescription = stringResource(R.string.action_delete),
                   tint = Color(0xFFEF4444),
-                  modifier = Modifier.size(18.dp),
+                  modifier = Modifier.size(19.dp),
                 )
               }
             }
@@ -330,6 +392,7 @@ fun CanvasTextBoxesOverlay(
   onStartEditingTextBox: (String?) -> Unit,
   onMoveResizeTextBox: (id: String, x: Float, y: Float, width: Float, height: Float, commitHistory: Boolean) -> Unit,
   onUpdateTextBoxStyle: (CanvasTextBoxItem) -> Unit,
+  onDuplicateTextBox: (String) -> Unit = {},
   onDeleteTextBox: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -450,14 +513,15 @@ fun CanvasTextBoxesOverlay(
           }
         }
 
-        // Floating glassmorphic formatting strip above selected text box
+        // Floating glassmorphic formatting strip: pinned Move & Edit left, scrollable format options middle, pinned Duplicate + red Delete right
         if (isSelected) {
+          val showBarBelow = liveY < with(density) { 64.dp.toPx() }
           Surface(
             modifier =
               Modifier
-                .align(Alignment.TopStart)
-                .offset(y = (-54).dp)
-                .widthIn(max = 320.dp),
+                .align(if (showBarBelow) Alignment.BottomStart else Alignment.TopStart)
+                .offset(y = if (showBarBelow) 54.dp else (-54).dp)
+                .widthIn(max = 356.dp),
             shape = RoundedCornerShape(16.dp),
             color = if (visuals.isDark) Color(0xFF0F182D).copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f),
             contentColor = if (visuals.isDark) Color(0xFFF1F5F9) else Color(0xFF0F172A),
@@ -468,10 +532,42 @@ fun CanvasTextBoxesOverlay(
             ),
           ) {
             Row(
-              modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+              modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              IconButton(onClick = { onStartEditingTextBox(if (isEditingInline) null else box.id) }) {
+              // Pinned Move drag handle
+              Box(
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .size(48.dp)
+                  .pointerInput(box.id) {
+                    detectDragGestures(
+                      onDrag = { change, drag ->
+                        change.consume()
+                        liveX += drag.x
+                        liveY += drag.y
+                        onMoveResizeTextBox(box.id, liveX, liveY, liveW, liveH, false)
+                      },
+                      onDragEnd = { onMoveResizeTextBox(box.id, liveX, liveY, liveW, liveH, true) },
+                      onDragCancel = { onMoveResizeTextBox(box.id, liveX, liveY, liveW, liveH, true) },
+                    )
+                  }
+                  .testTag("canvas_textbox_move_${box.id}"),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.OpenWith,
+                  contentDescription = "Move text box",
+                  tint = if (visuals.isDark) Color(0xFF67E8F9) else Color(0xFF0284C7),
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+
+              // Pinned Edit button
+              IconButton(
+                onClick = { onStartEditingTextBox(if (isEditingInline) null else box.id) },
+                modifier = Modifier.testTag("canvas_textbox_edit_${box.id}"),
+              ) {
                 Icon(
                   imageVector = Icons.Outlined.Edit,
                   contentDescription = "Edit text",
@@ -479,89 +575,109 @@ fun CanvasTextBoxesOverlay(
                   modifier = Modifier.size(18.dp),
                 )
               }
-              IconButton(onClick = {
-                onUpdateTextBoxStyle(box.copy(fontSizeSp = (box.fontSizeSp - 2f).coerceAtLeast(11f)))
-              }) {
-                Icon(Icons.Rounded.Remove, contentDescription = "Smaller text", modifier = Modifier.size(18.dp))
-              }
-              Text(
-                text = "${box.fontSizeSp.roundToInt()}",
-                style = MaterialTheme.typography.labelMedium,
-              )
-              IconButton(onClick = {
-                onUpdateTextBoxStyle(box.copy(fontSizeSp = (box.fontSizeSp + 2f).coerceAtMost(44f)))
-              }) {
-                Icon(Icons.Rounded.Add, contentDescription = "Larger text", modifier = Modifier.size(18.dp))
-              }
-              IconButton(onClick = { onUpdateTextBoxStyle(box.copy(isBold = !box.isBold)) }) {
-                Icon(
-                  imageVector = Icons.Outlined.FormatBold,
-                  contentDescription = "Toggle bold",
-                  tint = if (box.isBold) Color(0xFF22D3EE) else LocalContentTint(visuals.isDark),
-                  modifier = Modifier.size(19.dp),
+
+              // Scrollable formatting controls
+              Row(
+                modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                IconButton(onClick = {
+                  onUpdateTextBoxStyle(box.copy(fontSizeSp = (box.fontSizeSp - 2f).coerceAtLeast(11f)))
+                }) {
+                  Icon(Icons.Rounded.Remove, contentDescription = "Smaller text", modifier = Modifier.size(18.dp))
+                }
+                Text(
+                  text = "${box.fontSizeSp.roundToInt()}",
+                  style = MaterialTheme.typography.labelMedium,
                 )
-              }
-              IconButton(onClick = { onUpdateTextBoxStyle(box.copy(isHighlighted = !box.isHighlighted)) }) {
-                Icon(
-                  imageVector = Icons.Outlined.Highlight,
-                  contentDescription = "Toggle highlight",
-                  tint = if (box.isHighlighted) Color(0xFFFACC15) else LocalContentTint(visuals.isDark),
-                  modifier = Modifier.size(18.dp),
-                )
-              }
-              TextBoxColorOptions.forEach { hex ->
-                val c = parseHexColor(hex)
-                val active = box.colorHex.equals(hex, ignoreCase = true)
-                Box(
-                  modifier =
-                    Modifier
-                      .minimumInteractiveComponentSize()
-                      .clip(CircleShape)
-                      .clickable { onUpdateTextBoxStyle(box.copy(colorHex = hex)) }
-                      .padding(6.dp),
-                  contentAlignment = Alignment.Center,
-                ) {
-                  Box(
-                    modifier =
-                      Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(c)
-                        .border(
-                          width = if (active) 2.dp else 1.dp,
-                          color = if (active) Color(0xFF22D3EE) else Color.White.copy(alpha = 0.7f),
-                          shape = CircleShape,
-                        ),
+                IconButton(onClick = {
+                  onUpdateTextBoxStyle(box.copy(fontSizeSp = (box.fontSizeSp + 2f).coerceAtMost(44f)))
+                }) {
+                  Icon(Icons.Rounded.Add, contentDescription = "Larger text", modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = { onUpdateTextBoxStyle(box.copy(isBold = !box.isBold)) }) {
+                  Icon(
+                    imageVector = Icons.Outlined.FormatBold,
+                    contentDescription = "Toggle bold",
+                    tint = if (box.isBold) Color(0xFF22D3EE) else LocalContentTint(visuals.isDark),
+                    modifier = Modifier.size(19.dp),
                   )
                 }
-              }
-              if (box.isHighlighted) {
-                TextBoxHighlightOptions.forEach { hHex ->
-                  val c = parseHexColor(hHex)
-                  val active = box.highlightColorHex.equals(hHex, ignoreCase = true)
+                IconButton(onClick = { onUpdateTextBoxStyle(box.copy(isHighlighted = !box.isHighlighted)) }) {
+                  Icon(
+                    imageVector = Icons.Outlined.Highlight,
+                    contentDescription = "Toggle highlight",
+                    tint = if (box.isHighlighted) Color(0xFFFACC15) else LocalContentTint(visuals.isDark),
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+                TextBoxColorOptions.forEach { hex ->
+                  val c = parseHexColor(hex)
+                  val active = box.colorHex.equals(hex, ignoreCase = true)
                   Box(
                     modifier =
                       Modifier
                         .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onUpdateTextBoxStyle(box.copy(highlightColorHex = hHex)) }
+                        .clip(CircleShape)
+                        .clickable { onUpdateTextBoxStyle(box.copy(colorHex = hex)) }
                         .padding(6.dp),
                     contentAlignment = Alignment.Center,
                   ) {
                     Box(
                       modifier =
                         Modifier
-                          .size(18.dp)
-                          .clip(RoundedCornerShape(4.dp))
+                          .size(20.dp)
+                          .clip(CircleShape)
                           .background(c)
                           .border(
                             width = if (active) 2.dp else 1.dp,
-                            color = if (active) Color(0xFF0F172A) else Color.Transparent,
-                            shape = RoundedCornerShape(4.dp),
+                            color = if (active) Color(0xFF22D3EE) else Color.White.copy(alpha = 0.7f),
+                            shape = CircleShape,
                           ),
                     )
                   }
                 }
+                if (box.isHighlighted) {
+                  TextBoxHighlightOptions.forEach { hHex ->
+                    val c = parseHexColor(hHex)
+                    val active = box.highlightColorHex.equals(hHex, ignoreCase = true)
+                    Box(
+                      modifier =
+                        Modifier
+                          .minimumInteractiveComponentSize()
+                          .clip(RoundedCornerShape(6.dp))
+                          .clickable { onUpdateTextBoxStyle(box.copy(highlightColorHex = hHex)) }
+                          .padding(6.dp),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Box(
+                        modifier =
+                          Modifier
+                            .size(18.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(c)
+                            .border(
+                              width = if (active) 2.dp else 1.dp,
+                              color = if (active) Color(0xFF0F172A) else Color.Transparent,
+                              shape = RoundedCornerShape(4.dp),
+                            ),
+                      )
+                    }
+                  }
+                }
+              }
+
+              // Pinned Duplicate & red Delete (OUTSIDE horizontalScroll)
+              IconButton(
+                onClick = { onDuplicateTextBox(box.id) },
+                modifier = Modifier.testTag("canvas_textbox_duplicate_${box.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.ContentCopy,
+                  contentDescription = "Duplicate text box",
+                  tint = LocalContentTint(visuals.isDark),
+                  modifier = Modifier.size(18.dp),
+                )
               }
               IconButton(
                 onClick = { onDeleteTextBox(box.id) },
@@ -571,7 +687,7 @@ fun CanvasTextBoxesOverlay(
                   imageVector = Icons.Outlined.DeleteOutline,
                   contentDescription = stringResource(R.string.action_delete),
                   tint = Color(0xFFEF4444),
-                  modifier = Modifier.size(18.dp),
+                  modifier = Modifier.size(19.dp),
                 )
               }
             }

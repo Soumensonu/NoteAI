@@ -131,7 +131,6 @@ import com.example.data.model.RichTextAlign
 import com.example.ui.infographic.InfographicStudioDialog
 import com.example.data.model.RichTextColorPresets
 import com.example.data.model.toFontFamily
-import com.example.ui.canvas.CanvasVideoPlayerDialog
 import com.example.ui.components.ShareExportSheet
 import java.io.File
 import java.text.DateFormat
@@ -167,6 +166,8 @@ fun RichPageEditorScreen(
   var showTextColorRow by remember { mutableStateOf(false) }
   var showHighlightRow by remember { mutableStateOf(false) }
   var activeVideo by remember { mutableStateOf<CanvasVideoItem?>(null) }
+  var expandedImageBlock by remember { mutableStateOf<RichBlock?>(null) }
+  var expandedMindMapBlockId by remember { mutableStateOf<String?>(null) }
 
   // Voice Note inline recording state for AUDIO block
   val audioRecorder = remember(context) { AudioRecorderHelper(context) }
@@ -836,6 +837,8 @@ fun RichPageEditorScreen(
                       durationMs = vBlock.mediaDurationMs,
                     )
                   },
+                  onExpandImage = { imgBlock -> expandedImageBlock = imgBlock },
+                  onExpandMindMap = { mmBlock -> expandedMindMapBlockId = mmBlock.id },
                   onOpenPdf = { pdfBlock ->
                     val path = pdfBlock.mediaPath ?: return@RichBlockRow
                     openPdfExternally(context, path)
@@ -1295,6 +1298,34 @@ fun RichPageEditorScreen(
     )
   }
 
+  if (uiState.pendingVaultMindMapLayout != null) {
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = viewModel::dismissVaultMindMapAi,
+      title = { Text("Locked Note Privacy Check") },
+      text = {
+        Text(
+          "This page is inside your Secret Vault. Allow sending its text to Gemini AI to generate a Mind Map?",
+        )
+      },
+      confirmButton = {
+        androidx.compose.material3.Button(
+          onClick = viewModel::confirmVaultMindMapAi,
+          modifier = Modifier.testTag("vault_mindmap_confirm_btn"),
+        ) {
+          Text("Send & Generate")
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = viewModel::dismissVaultMindMapAi,
+          modifier = Modifier.testTag("vault_mindmap_cancel_btn"),
+        ) {
+          Text("Cancel")
+        }
+      },
+    )
+  }
+
   if (showCreateSubPage) {
     CreateSubPageDialog(
       onCreate = { subTitle ->
@@ -1319,10 +1350,32 @@ fun RichPageEditorScreen(
   }
 
   activeVideo?.let { video ->
-    CanvasVideoPlayerDialog(
+    RichPageFullScreenVideoDialog(
       video = video,
       onDismiss = { activeVideo = null },
     )
+  }
+
+  expandedImageBlock?.let { imgBlock ->
+    RichPageFullScreenImageDialog(
+      block = imgBlock,
+      onDismiss = { expandedImageBlock = null },
+      onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+    )
+  }
+
+  expandedMindMapBlockId?.let { mmBlockId ->
+    val liveBlock = uiState.document.blocks.firstOrNull { it.id == mmBlockId }
+    if (liveBlock != null) {
+      RichPageFullScreenMindMapDialog(
+        data = liveBlock.mindMap ?: com.example.data.model.MindMapEngine.defaultMindMap(),
+        isEditing = uiState.isEditing,
+        onUpdate = { updated -> viewModel.updateMindMapData(mmBlockId, updated) },
+        onDismiss = { expandedMindMapBlockId = null },
+      )
+    } else {
+      expandedMindMapBlockId = null
+    }
   }
 }
 

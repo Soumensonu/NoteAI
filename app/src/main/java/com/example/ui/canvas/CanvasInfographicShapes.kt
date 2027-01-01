@@ -201,6 +201,73 @@ object CanvasInfographicShapes {
     return best
   }
 
+  /**
+   * Accurate proximity hit-test for shapes and connectors.
+   * Thin straight/dotted/curved connectors use true segment or quadratic-Bezier distance
+   * so empty bounding-box corners never steal taps from nearby objects.
+   */
+  fun isPointNearCanvasShape(
+    px: Float,
+    py: Float,
+    shape: CanvasShapeItem,
+    tolerance: Float = 36f,
+  ): Boolean {
+    val w = shape.width.coerceAtLeast(8f)
+    val h = shape.height.coerceAtLeast(8f)
+    val left = shape.x
+    val top = shape.y
+    val right = left + w
+    val bottom = top + h
+
+    if (!shape.isConnector) {
+      val pad = tolerance.coerceIn(16f, 28f)
+      return px >= left - pad && px <= right + pad && py >= top - pad && py <= bottom + pad
+    }
+
+    val sx = if (shape.reversedX) right else left
+    val sy = if (shape.reversedY) bottom else top
+    val ex = if (shape.reversedX) left else right
+    val ey = if (shape.reversedY) top else bottom
+
+    if (shape.kind == CanvasShapeKind.CURVED_CONNECTOR) {
+      val ctrlX = (sx + ex) / 2f
+      val ctrlY = min(sy, ey) - max(40f, h * 0.42f)
+      val steps = 20
+      var prevX = sx
+      var prevY = sy
+      for (i in 1..steps) {
+        val t = i.toFloat() / steps
+        val u = 1f - t
+        val qx = u * u * sx + 2f * u * t * ctrlX + t * t * ex
+        val qy = u * u * sy + 2f * u * t * ctrlY + t * t * ey
+        if (pointToSegmentDistance(px, py, prevX, prevY, qx, qy) <= tolerance) {
+          return true
+        }
+        prevX = qx
+        prevY = qy
+      }
+      return false
+    }
+
+    return pointToSegmentDistance(px, py, sx, sy, ex, ey) <= tolerance
+  }
+
+  private fun pointToSegmentDistance(
+    px: Float,
+    py: Float,
+    ax: Float,
+    ay: Float,
+    bx: Float,
+    by: Float,
+  ): Float {
+    val dx = bx - ax
+    val dy = by - ay
+    val lenSq = dx * dx + dy * dy
+    if (lenSq <= 0.0001f) return hypot(px - ax, py - ay)
+    val t = (((px - ax) * dx + (py - ay) * dy) / lenSq).coerceIn(0f, 1f)
+    return hypot(px - (ax + t * dx), py - (ay + t * dy))
+  }
+
   fun labelTextColorFor(shape: CanvasShapeItem, isDarkTheme: Boolean): Color {
     val fill = shape.resolvedFillStyle()
     return when (fill) {
@@ -576,6 +643,12 @@ object CanvasInfographicShapes {
       CanvasShapeKind.CYLINDER_3D -> {
         val ovalH = (h * 0.24f).coerceIn(14f * scale, 40f * scale)
         val bodyC = if (fillMode == ShapeFillStyle.GRADIENT) startGrad else strokeColor
+        if (use3d) {
+          canvas.drawOval(
+            RectF(left + 2f * scale, bottom - ovalH + 5f * scale, right + 2f * scale, bottom + 5f * scale),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.argb(61, 0, 0, 0) },
+          )
+        }
         val bp = AndroidPath().apply {
           moveTo(left, top + ovalH / 2f)
           lineTo(left, bottom - ovalH / 2f)
@@ -590,6 +663,16 @@ object CanvasInfographicShapes {
           },
         )
         canvas.drawOval(RectF(left, top, right, top + ovalH), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lightenInt(bodyC, 0.28f) })
+        if (borderMode != ShapeBorderStyle.NONE) {
+          canvas.drawOval(
+            RectF(left, top, right, top + ovalH),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+              color = AndroidColor.argb(115, 255, 255, 255)
+              style = Paint.Style.STROKE
+              strokeWidth = (1.5f * scale).coerceAtLeast(1.5f)
+            },
+          )
+        }
       }
       CanvasShapeKind.HEXAGON -> {
         val p = AndroidPath()
